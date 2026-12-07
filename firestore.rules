@@ -81,5 +81,10 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
     }
+
+    // Each person's own grades: only they can read or change them
+    match /users/{uid}/private/grades {
+      allow read, write: if isMember() && request.auth.uid == uid;
+    }
   }
 }
