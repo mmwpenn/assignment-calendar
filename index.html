@@ -322,6 +322,9 @@ body{margin:0}
 .droprow span{margin-right:4px}
 .droprow b{min-width:22px;text-align:center;color:var(--ink);font-weight:500}
 .droprow button{width:32px;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);color:var(--ink);font:600 16px var(--body);cursor:pointer}
+.ptsbox{display:inline-flex;align-items:center;gap:6px;margin-left:16px;min-height:32px;cursor:pointer;color:var(--ink);font-size:13px}
+.ptsbox input{width:18px;height:18px;margin:0;accent-color:var(--c);cursor:pointer}
+.droprow{flex-wrap:wrap}
 .droprow button:disabled{opacity:.4;cursor:default}
 .comp.off .items, .comp.off .avg{opacity:.4}
 .adjust{border-top:1px solid var(--line);padding-top:10px}
@@ -492,7 +495,7 @@ body{margin:0}
 
 
 <div class="courses" id="courses"></div>
-<p class="help">Type a percentage like <span class="gnum">85</span>, or a score like <span class="gnum">17/20</span>. Leave a box empty for work you haven't got back yet. Use − and + to match how many items Learning Hub shows. If you only know a category's total, set it to one item and type that total.</p>
+<p class="help">Type a percentage like <span class="gnum">85</span>, or a score like <span class="gnum">17/20</span>. Leave a box empty for work you haven't got back yet. Use − and + to match how many items Learning Hub shows. If you only know a category's total, set it to one item and type that total. Turn on <b>Count by points</b> for any section Learning Hub adds up by points, then type each score as it appears there, like <span class="gnum">14/15</span>.</p>
 <p class="save" id="save">Loading your saved marks…</p>
   </section>
   </div>
@@ -502,7 +505,7 @@ body{margin:0}
 {
 const COURSES = [
   {id:'1510', code:'COMP 1510', name:'Programming Methods', cr:6, comps:[
-    {n:'Quizzes & activities', w:15, it:'Quiz', c:11}, {n:'Labs', w:15, it:'Lab', c:11},
+    {n:'Quizzes & activities', w:15, it:'Quiz', c:11, pts:1}, {n:'Labs', w:15, it:'Lab', c:11},
     {n:'Term project', w:10, it:'Project', c:1}, {n:'Midterm', w:30, it:'Midterm', c:1, fixed:1}, {n:'Final', w:30, it:'Final', c:1, fixed:1}]},
   {id:'1537', code:'COMP 1537', name:'Web Development 1', cr:4, comps:[
     {n:'Assignments', w:24, it:'Assignment', c:3}, {n:'Labworks', w:16, it:'Lab', c:11}, {n:'Quizzes', w:10, it:'Quiz', c:10},
@@ -532,7 +535,7 @@ const $ = (id) => document.getElementById(id);
 const fmt = (x) => (Math.round(x * 10) / 10).toFixed(1);
 
 /* ---------- saved state ---------- */
-let S = { marks:{}, counts:{}, drops:{}, weights:{}, target:{}, whatif:{}, pf:'' };
+let S = { marks:{}, counts:{}, drops:{}, weights:{}, bypts:{}, target:{}, whatif:{}, pf:'' };
 /* Category weights: the course outline's, unless you've changed them for yourself (e.g. midterm moved to the final) */
 function weights(c) {
   const saved = S.weights[c.id];
@@ -548,10 +551,25 @@ function drops(c) {
   const saved = S.drops[c.id] || [], n = counts(c);
   return c.comps.map((k, i) => Math.max(0, Math.min(n[i] - 1, saved[i] !== undefined ? +saved[i] || 0 : (k.d || 0))));
 }
+/* Whether a section adds marks up by points, like Learning Hub (a 14/15 quiz counts more than a 1/2 one),
+   or counts every item equally */
+function byPts(c) {
+  const saved = S.bypts[c.id] || [];
+  return c.comps.map((k, i) => (saved[i] !== undefined && saved[i] !== null ? !!+saved[i] : !!k.pts));
+}
+/* "14/15" -> 14 of 15 points; a plain number like 85 counts as 85 of 100 */
+function parseScore(v) {
+  v = String(v || '').trim().replace(/%$/, '');
+  if (!v) return null;
+  const m = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+  if (m) return +m[2] > 0 ? { got: +m[1], out: +m[2] } : null;
+  if (/^\d+(\.\d+)?$/.test(v)) return { got: +v, out: 100 };
+  return null;
+}
 /* Entered marks for one category, with the ones currently being dropped marked */
 function scored(c, i) {
   const n = counts(c)[i], d = drops(c)[i];
-  const list = marksFor(c, i).slice(0, n).map((v, j) => ({ j, v: parseMark(v) })).filter((x) => x.v !== null && !isNaN(x.v));
+  const list = marksFor(c, i).slice(0, n).map((v, j) => ({ j, v: parseMark(v), s: parseScore(v) })).filter((x) => x.v !== null && !isNaN(x.v));
   // Drop the lowest marks so far, but keep at least one so there's always something to average
   const use = Math.min(d, Math.max(0, list.length - 1));
   const low = list.slice().sort((a, b) => a.v - b.v).slice(0, use).map((x) => x.j);
@@ -579,14 +597,21 @@ function calc(c) {
   const total = W.reduce((a, b) => a + b, 0) || 100;
   let earned = 0, done = 0;
   const comps = c.comps.map((k, i) => {
-    const s = scored(c, i);
-    const vals = s.list.filter((x) => !s.dropped.has(x.j)).map((x) => x.v);
-    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    const s = scored(c, i), P = byPts(c)[i];
+    const kept = s.list.filter((x) => !s.dropped.has(x.j));
+    const vals = kept.map((x) => x.v);
+    let avg = null;
+    if (kept.length) {
+      if (P) {   // total points earned / total points possible
+        const got = kept.reduce((a, x) => a + x.s.got, 0), out = kept.reduce((a, x) => a + x.s.out, 0);
+        avg = out > 0 ? got / out * 100 : null;
+      } else avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    }
     // Each counted mark is worth weight / (items that will count after drops)
     const dw = W[i] * vals.length / s.keep;
     const pts = avg === null ? 0 : dw * avg / 100;
     earned += pts; done += dw;
-    return { avg, dw, pts, filled: s.list.length, total: n[i], dropN: s.dropped.size, d: s.d, droppedSet: s.dropped };
+    return { avg, dw, pts, filled: s.list.length, total: n[i], dropN: s.dropped.size, d: s.d, droppedSet: s.dropped, byPts: P };
   });
   // Normally the weights add to 100; if your changed weights don't, everything is scaled to their total
   const remaining = Math.max(0, total - done);
@@ -705,7 +730,8 @@ function buildItems(c, i) {
       dr.innerHTML = `<span>Drop lowest</span>` +
         `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="-1" aria-label="Drop one fewer ${k.it}"${d <= 0 ? ' disabled' : ''}>−</button>` +
         `<b class="gnum" id="dn${c.id}_${i}">${d}</b>` +
-        `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="1" aria-label="Drop one more ${k.it}"${d >= n - 1 ? ' disabled' : ''}>+</button>`;
+        `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="1" aria-label="Drop one more ${k.it}"${d >= n - 1 ? ' disabled' : ''}>+</button>` +
+        `<label class="ptsbox"><input type="checkbox" data-pts="1" data-c="${c.id}" data-i="${i}"${byPts(c)[i] ? ' checked' : ''}>Count by points</label>`;
       box.appendChild(dr);
     }
   }
@@ -743,7 +769,7 @@ function update() {
     r.comps.forEach((x, i) => {
       const dropTxt = x.d ? ` · best ${x.total - x.d} of ${x.total} count` : '';
       $('a' + c.id + '_' + i).textContent = x.filled
-        ? `${x.filled}/${x.total} in · avg ${fmt(x.avg)}%${x.dropN ? ` (${x.dropN} dropped)` : ''}` : (x.d ? `Best ${x.total - x.d} of ${x.total} count` : '');
+        ? `${x.filled}/${x.total} in · avg ${fmt(x.avg)}%${x.byPts ? ' by points' : ''}${x.dropN ? ` (${x.dropN} dropped)` : ''}` : (x.d ? `Best ${x.total - x.d} of ${x.total} count` : '');
       const w = r.W[i];
       $('sb' + c.id + '_' + i).style.width = (w > 0 ? x.dw / w * 100 : 0) + '%';
       $('ss' + c.id + '_' + i).style.flex = String(w);
@@ -808,7 +834,7 @@ function toStore() {
   });
   const nums = (obj) => { const o = {}; Object.keys(obj).forEach((k) => { o[k] = Array.from(obj[k] || [], (v) => +v || 0); }); return o; };
   const strs = (obj) => { const o = {}; Object.keys(obj).forEach((k) => { o[k] = String(obj[k] == null ? '' : obj[k]); }); return o; };
-  return { v: 2, updated: S.updated || Date.now(), marks, counts: nums(S.counts), drops: nums(S.drops), weights: nums(S.weights),
+  return { v: 2, updated: S.updated || Date.now(), marks, counts: nums(S.counts), drops: nums(S.drops), weights: nums(S.weights), bypts: nums(Object.fromEntries(Object.entries(S.bypts).map(([k, v]) => [k, Array.from(v || [], (x) => (x ? 1 : 0))]))),
            target: strs(S.target), whatif: strs(S.whatif), pf: S.pf || '' };
 }
 function load(data) {
@@ -822,7 +848,7 @@ function load(data) {
     else if (m && typeof m === 'object') Object.keys(m).forEach((i) => { arr[+i] = Array.isArray(m[i]) ? m[i].slice() : []; });
     marks[id] = arr;
   });
-  S = { marks, counts: data.counts || {}, drops: data.drops || {}, weights: data.weights || {}, target: data.target || {}, whatif: data.whatif || {},
+  S = { marks, counts: data.counts || {}, drops: data.drops || {}, weights: data.weights || {}, bypts: data.bypts || {}, target: data.target || {}, whatif: data.whatif || {},
         pf: typeof data.pf === 'string' ? data.pf : '', updated: +data.updated || 0 };
 }
 function keepLocal() { if (!draftKey) return; try { localStorage.setItem(draftKey, JSON.stringify(toStore())); } catch (e) {} }
@@ -845,7 +871,7 @@ async function flush() {
 }
 
 let draftKey = null;   // this browser's backup copy, one per signed-in person
-const EMPTY = () => ({ marks:{}, counts:{}, drops:{}, weights:{}, target:{}, whatif:{}, pf:'' });
+const EMPTY = () => ({ marks:{}, counts:{}, drops:{}, weights:{}, bypts:{}, target:{}, whatif:{}, pf:'' });
 buildCards(); update();
 setSave('Sign in to see your marks.');
 
@@ -899,6 +925,15 @@ document.addEventListener('input', (e) => {
     S.pf = t.value;
   } else return;
   update(); scheduleSave();
+});
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset && t.dataset.pts) {
+    const c = COURSES.find((x) => x.id === t.dataset.c), P = byPts(c);
+    P[+t.dataset.i] = t.checked;
+    S.bypts[c.id] = P.map((x) => (x ? 1 : 0));
+    update(); scheduleSave();
+  }
 });
 document.addEventListener('change', (e) => { if (e.target.name === 'pf') { S.pf = e.target.value; update(); scheduleSave(); } });
 document.addEventListener('click', (e) => {
