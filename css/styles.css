@@ -1,4 +1,4 @@
-/* Layout: month grid on the left, add form and selected-day list on the right.
+/* Layout: month grid on the left; the selected day and then the add form on the right.
    On phones the add form comes first (quick entry in class), then the grid, then the day list. */
 :root{
   --bg:#EDEFF3; --surface:#FFFFFF; --surface-2:#F4F5F8;
@@ -6,8 +6,8 @@
   --focus:#2F54E0; --btn:#14171D; --btn-ink:#FFFFFF; --danger:#B3261E;
   --today:#14171D; --today-ink:#FFFFFF;
   --good:#1F7A45; --warn:#9A6200; --bad:#B3261E;
-  --c1100:#D6402F; --c1113:#E0820B; --c1510:#C9A100; --c1537:#2E9E57;
-  --c1712:#109DA8; --c1800:#3A62E8; --c1116:#8E4FD3;
+  --k0:#D6402F; --k1:#E0820B; --k2:#C9A100; --k3:#2E9E57;
+  --k4:#109DA8; --k5:#3A62E8; --k6:#8E4FD3; --k7:#D1437F; --kx:#8A92A0;
   --font-display:'Bricolage Grotesque',system-ui,sans-serif;
   --font-body:'IBM Plex Sans',system-ui,sans-serif;
   --font-mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
@@ -20,8 +20,8 @@
     --focus:#8EA4FF; --btn:#E9ECF2; --btn-ink:#101318; --danger:#FF8A80;
     --today:#E9ECF2; --today-ink:#101318;
     --good:#5FD08A; --warn:#FFB04A; --bad:#FF8A80;
-    --c1100:#FF7B6B; --c1113:#FFB04A; --c1510:#F2D13F; --c1537:#5FD08A;
-    --c1712:#4FD1DA; --c1800:#7F9CFF; --c1116:#BE92F5;
+    --k0:#FF7B6B; --k1:#FFB04A; --k2:#F2D13F; --k3:#5FD08A;
+    --k4:#4FD1DA; --k5:#7F9CFF; --k6:#BE92F5; --k7:#FF8FBF; --kx:#8A92A0;
     color-scheme:dark;
   }
 }
@@ -31,8 +31,8 @@
   --focus:#8EA4FF; --btn:#E9ECF2; --btn-ink:#101318; --danger:#FF8A80;
   --today:#E9ECF2; --today-ink:#101318;
   --good:#5FD08A; --warn:#FFB04A; --bad:#FF8A80;
-  --c1100:#FF7B6B; --c1113:#FFB04A; --c1510:#F2D13F; --c1537:#5FD08A;
-  --c1712:#4FD1DA; --c1800:#7F9CFF; --c1116:#BE92F5;
+  --k0:#FF7B6B; --k1:#FFB04A; --k2:#F2D13F; --k3:#5FD08A;
+  --k4:#4FD1DA; --k5:#7F9CFF; --k6:#BE92F5; --k7:#FF8FBF; --kx:#8A92A0;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -46,9 +46,9 @@ body{
 .wrap{max-width:1180px;margin:0 auto}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
-.k-1100{--c:var(--c1100)} .k-1113{--c:var(--c1113)} .k-1510{--c:var(--c1510)}
-.k-1537{--c:var(--c1537)} .k-1712{--c:var(--c1712)} .k-1800{--c:var(--c1800)}
-.k-1116{--c:var(--c1116)}
+/* The 8 class colours: each class stores a number 0 to 7 */
+.k-c0{--c:var(--k0)} .k-c1{--c:var(--k1)} .k-c2{--c:var(--k2)} .k-c3{--c:var(--k3)}
+.k-c4{--c:var(--k4)} .k-c5{--c:var(--k5)} .k-c6{--c:var(--k6)} .k-c7{--c:var(--k7)} .k-none{--c:var(--kx)}
 
 .app{
   display:grid; gap:20px 24px; align-items:start;
@@ -57,9 +57,10 @@ body{
 }
 @media (min-width:900px){
   .app{
-    grid-template-columns:minmax(0,1fr) 340px;
+    /* The selected day sits top right, next to where you click; the add form goes under it */
+    grid-template-columns:minmax(0,1fr) 380px;
     grid-template-rows:auto 1fr;
-    grid-template-areas:"cal add" "cal day";
+    grid-template-areas:"cal day" "cal add";
   }
 }
 .cal{grid-area:cal;min-width:0}
@@ -278,7 +279,13 @@ body{margin:0}
 @media(max-width:700px){.result{grid-template-columns:minmax(0,1fr)}.gbar{grid-template-columns:84px minmax(0,1fr) 56px;gap:8px}}
 
 
-.courses{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:18px;margin-top:22px;align-items:start}
+/* Grade cards: one column on narrow screens; two columns of stacked cards on wide ones */
+.courses{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:22px;align-items:start}
+.ccol{display:contents}
+@media (min-width:1000px){
+  .courses{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ccol{display:flex;flex-direction:column;gap:18px;min-width:0}
+}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;scroll-margin-top:16px}
 .chead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:16px 18px 12px;border-top:5px solid var(--c)}
 .chead h2{font-size:20px;line-height:1.15}
@@ -343,3 +350,111 @@ body{margin:0}
 .pf input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
 .help{font-size:13px;color:var(--muted);margin:14px 2px 0}
 .save{font-size:13px;color:var(--muted);margin:22px 2px 0}
+
+/* ---------- Groups (Stage 1) ---------- */
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 14px}
+.site{font-size:13px;color:var(--muted)}
+.gsw{position:relative;min-width:0;max-width:100%}
+.gbtn{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 12px 6px 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer;text-align:left}
+.gbtn:hover{background:var(--surface-2)}
+.gbtn .glab{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.gbtn b{font:600 16px/1.2 var(--font-display);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gbtn .chev{color:var(--muted);font-size:12px}
+.menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:260px;max-width:min(360px,calc(100vw - 32px));padding:6px;background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:2px}
+.mi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:44px;padding:10px 12px;border:0;border-radius:7px;background:none;color:var(--ink);font:inherit;font-weight:500;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.mi:hover{background:var(--surface-2)}
+.mi.on{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--ink);font-weight:600}
+.mi.wait{color:var(--muted);cursor:default}
+.mi.wait small{font-size:12px}
+.mi.act{border-top:1px solid var(--line);border-radius:0 0 7px 7px;margin-top:4px;font-weight:600}
+.welcome{display:flex;flex-direction:column;gap:16px}
+.whead{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.whead p{margin:0;color:var(--muted)}
+/* Welcome cards: stacked on narrow screens, three equal cards on wide ones, buttons lined up along the bottom */
+.wcards{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media (min-width:900px){.wcards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.wcard{display:flex;flex-direction:column}
+.wcard .actions{margin-top:auto}
+.wcard .status:empty{display:none}
+.wcard .status{margin:10px 0 0}
+.wcard h2{margin-bottom:4px}
+.wsub{margin:0 0 14px;font-size:13px;color:var(--muted)}
+.wnote{margin:0;font-size:13px;color:var(--muted)}
+.codein{font:600 20px var(--font-mono)!important;letter-spacing:.12em;text-transform:uppercase}
+.sel{font:inherit;width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink)}
+.status.bad{color:var(--bad)}
+.plain{margin:0;padding-left:18px}
+/* Group tab: same idea as the grade cards */
+.gtab{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.gcol{display:contents}
+@media (min-width:900px){
+  .gtab{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+}
+.gtab .status{grid-column:1/-1}
+.gpanel{display:flex;flex-direction:column;gap:10px}
+.gpanel h2{margin:0;overflow-wrap:anywhere}
+.gline{margin:0}
+.gnote{margin:0;font-size:13px;color:var(--muted)}
+.bigcode{margin:0;font:600 clamp(30px,7vw,40px)/1.1 var(--font-mono);letter-spacing:.1em}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mini.primary{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
+.mini.danger{color:var(--danger);border-color:var(--danger)}
+.mini.armed{background:var(--danger);color:#fff;border-color:var(--danger)}
+.gpanel>.mini{align-self:flex-start}
+.switch{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-size:14px}
+.switch input{width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.prow2{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.prow2:first-child{border-top:0}
+.pwho{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
+.pwho b{overflow-wrap:anywhere}
+.pwho small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+@media (max-width:480px){.site{display:none}.gsw,.gbtn{width:100%}.gbtn b{flex:1}}
+
+/* ---------- Setup steps (Stage 2) ---------- */
+.setup{display:flex;flex-direction:column;gap:16px}
+.ssteps{display:flex;flex-wrap:wrap;gap:6px}
+.sstep{font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.sstep:hover{color:var(--ink);border-color:var(--line-strong)}
+.sstep.on{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
+.sbody{display:flex;flex-direction:column;gap:14px;max-width:900px}
+.shelp{margin:0;color:var(--muted)}
+.spanel{display:flex;flex-direction:column;gap:12px}
+.spanel h2{margin:0}
+.scls{border-top:5px solid var(--c)}
+.srow{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.sf{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sfl{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.sf input[type=text],.sf input[type=number],.sf input[type=time],.sf select,.sf textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink)}
+.sf textarea{min-height:64px;resize:vertical}
+.w-code{flex:0 1 150px}.w-grow{flex:1 1 220px}.w-num{flex:0 1 104px}.w-item{flex:0 1 140px}
+.w-day{flex:0 1 100px}.w-time{flex:0 1 130px}.w-kind{flex:0 1 130px}.w-room{flex:1 1 120px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px}
+.swatch-o{position:relative;display:inline-flex}
+.swatch-o input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.swatch-o i{width:36px;height:36px;border-radius:50%;background:var(--c);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--line-strong)}
+.swatch-o input:checked+i{box-shadow:0 0 0 3px var(--ink)}
+.swatch-o input:focus-visible+i{outline:2px solid var(--focus);outline-offset:3px}
+.shead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.shead b{font:600 17px/1.2 var(--font-display)}
+.shead span{color:var(--muted);font-size:14px}
+.sblock,.ssec{padding-top:12px;border-top:1px solid var(--line)}
+.ssec{display:flex;flex-direction:column;gap:8px}
+.schecks{align-items:center;gap:4px 16px}
+.scheck{display:inline-flex;align-items:center;gap:8px;min-height:40px;font-size:14px;cursor:pointer}
+.scheck input{width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.sx{margin-left:auto}
+.stotal{margin:0;font-size:14px;font-weight:600;color:var(--good)}
+.stotal.bad{color:var(--warn)}
+.spanel>.mini,.spanel>.btn,.sbody>.btn{align-self:flex-start}
+.ssum{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ssum li{display:flex;gap:10px;align-items:baseline}
+.ssum li div{display:flex;flex-direction:column}
+.ssum small{color:var(--muted)}
+.sprob{margin:6px 0 0;font:600 15px var(--font-body);color:var(--warn)}
+.sprobs{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
+.linkish{font:inherit;background:none;border:0;padding:4px 0;color:var(--ink);text-decoration:underline;text-align:left;cursor:pointer}
+.sfoot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:900px}
+.resume{display:flex;flex-direction:column;gap:10px}
+.resume p{margin:0}

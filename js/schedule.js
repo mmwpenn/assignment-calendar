@@ -1,6 +1,5 @@
 /* ---------- Schedule tab: weekly timetable, with a bar at each assignment's due time ---------- */
-import { SCHEDULE } from './config.js';
-import { $, el, ymd, fmtTime, classLabel } from './util.js';
+import { $, el, ymd, fmtTime, classLabel, kc } from './util.js';
 import { state, now, visible, isDone } from './state.js';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
@@ -10,6 +9,8 @@ const CLASS_H = (T1 - T0) * SCALE;
 const EVE_H = (24 * 60 - T1) * EVE_SCALE;
 const TOTAL_H = CLASS_H + EVE_H;
 const BAR_H = 16, BAR_GAP = 2;
+/* Every weekly class time in the group, from each class's blocks */
+const allBlocks = () => state.classes.flatMap((c) => (c.blocks || []).map((b) => ({ ...b, cls: c.id, name: c.name })));
 const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 const shortTime = (t) => ((+t.slice(0, 2)) % 12 || 12) + ':' + t.slice(3, 5);
 /* Minutes since midnight to a pixel offset down a day column */
@@ -26,6 +27,9 @@ function weekMonday() {
 }
 
 export function renderSchedule() {
+  const note = state.group && typeof state.group.scheduleNote === 'string' ? state.group.scheduleNote : '';
+  $('schedNoteText').textContent = note ? note + ' ' : '';
+  $('schedEmpty').hidden = allBlocks().length > 0;
   const tt = $('tt');
   tt.textContent = '';
   tt.style.setProperty('--hour', (60 * SCALE) + 'px');
@@ -67,14 +71,14 @@ export function renderSchedule() {
     eve.style.top = CLASS_H + 'px';
     eve.style.height = EVE_H + 'px';
     body.appendChild(eve);
-    SCHEDULE.filter((c) => c.d === d).forEach((c) => {
-      const b = el('div', 'blk k-' + c.cls);
+    allBlocks().filter((c) => c.d === d).forEach((c) => {
+      const b = el('div', 'blk ' + kc(c.cls));
       b.style.top = ((mins(c.s) - T0) * SCALE) + 'px';
       b.style.height = ((mins(c.e) - mins(c.s)) * SCALE - 2) + 'px';
-      b.title = classLabel(c.cls) + ' ' + c.name + ' (' + c.kind + '), CRN ' + c.crn;
+      b.title = classLabel(c.cls) + ' ' + c.name + ' (' + c.kind + ')' + (c.crn ? ', CRN ' + c.crn : '');
       b.appendChild(el('div', 't1', classLabel(c.cls) + ' ' + c.kind));
-      b.appendChild(el('div', 't2', c.room + ' · ' + shortTime(c.s) + '–' + shortTime(c.e)));
-      b.appendChild(el('div', 'extra', c.name + ' · CRN ' + c.crn));
+      b.appendChild(el('div', 't2', (c.room ? c.room + ' · ' : '') + shortTime(c.s) + '–' + shortTime(c.e)));
+      b.appendChild(el('div', 'extra', c.name + (c.crn ? ' · CRN ' + c.crn : '')));
       body.appendChild(b);
     });
     col.appendChild(body);
@@ -107,7 +111,7 @@ export function renderDue() {
         top = 0;
       }
       prevTop = top;
-      const bar = el('div', 'dueb k-' + i.cls + (isDone(i) ? ' done' : '') + (i.shared ? '' : ' priv'));
+      const bar = el('div', 'dueb ' + kc(i.cls) + (isDone(i) ? ' done' : '') + (i.shared ? '' : ' priv'));
       bar.style.top = top + 'px';
       bar.appendChild(el('i', 'dot'));
       bar.appendChild(el('span', 'n', i.name));

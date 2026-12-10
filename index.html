@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Assignment Calendar</title>
+<title>Michael's Assignment Calendar</title>
+<meta name="description" content="A shared assignment calendar for class groups: due dates, a weekly class schedule and private grade tracking.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,14 +15,117 @@
 <body>
 <div class="wrap">
 
-  <!-- Shown before sign-in, and to anyone not on the group list -->
+  <!-- Shown before sign-in -->
   <section class="panel gate" id="gate">
-    <h1>Assignment Calendar</h1>
+    <h1>Michael's Assignment Calendar</h1>
     <p id="gateMsg">Loading…</p>
     <button type="button" class="btn primary" id="signIn" hidden>Sign in with Google</button>
     <button type="button" class="btn" id="gateSignOut" hidden>Sign out</button>
   </section>
 
+  <div id="appShell" hidden>
+  <header class="bar">
+    <div class="gsw">
+      <button type="button" class="gbtn" id="groupBtn" aria-haspopup="true" aria-expanded="false" aria-controls="groupMenu">
+        <span class="glab">Group</span><b id="groupName">Loading…</b><span class="chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="menu" id="groupMenu" role="menu" hidden></div>
+    </div>
+    <span class="site">Michael's Assignment Calendar</span>
+  </header>
+
+  <section class="panel banner" id="notice" hidden>
+    <p id="noticeText"></p>
+    <div class="actions"><button type="button" class="btn" id="noticeClose">OK</button></div>
+  </section>
+
+  <!-- Before groups, Set 1E was the only calendar. Its first listed member moves it into the groups system once. -->
+  <section class="panel banner" id="setupMain" hidden>
+    <p><b>Set 1E needs moving into groups.</b> This makes it a group you own, keeps every assignment and everyone who has signed in before, and gives it a join code. New people will need you to accept them.</p>
+    <div class="actions"><button type="button" class="btn primary" id="setupMainBtn">Move Set 1E into groups</button></div>
+    <p class="status" id="setupMainStatus" role="status"></p>
+  </section>
+  <section class="panel banner" id="mainWaiting" hidden>
+    <p>Set 1E is moving to the new version of the calendar. It will show up here once Michael has opened the site. Reload in a little while.</p>
+  </section>
+
+  <!-- No group yet, or "Join or create" from the switcher -->
+  <section class="welcome" id="welcome" hidden>
+    <div class="whead">
+      <h1>Your calendars</h1>
+      <p id="welcomeMsg"></p>
+      <button type="button" class="btn" id="welcomeBack" hidden>Back to calendar</button>
+    </div>
+    <div class="wcards">
+      <form class="panel wcard" id="joinForm" novalidate>
+        <h2>Join a group</h2>
+        <p class="wsub">Type the code from whoever runs the group.</p>
+        <div class="field">
+          <label for="joinCode">Join code</label>
+          <input type="text" id="joinCode" class="codein" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7Q-4MD">
+        </div>
+        <div class="actions"><button type="submit" class="btn primary" id="joinBtn">Join</button></div>
+        <p class="status" id="joinStatus" role="status" aria-live="polite"></p>
+      </form>
+      <form class="panel wcard" id="createForm" novalidate>
+        <h2>Create a group</h2>
+        <p class="wsub">For your class set or friends. You get a code to share.</p>
+        <div class="field">
+          <label for="createName">Group name</label>
+          <input type="text" id="createName" maxlength="40" autocomplete="off" placeholder="e.g. BCIT CST Set 1F 2026">
+        </div>
+        <div class="field">
+          <label for="createFrom">Classes</label>
+          <select id="createFrom" class="sel"></select>
+        </div>
+        <div class="actions"><button type="submit" class="btn primary" id="createBtn">Create group</button></div>
+        <p class="status" id="createStatus" role="status" aria-live="polite"></p>
+      </form>
+      <form class="panel wcard" id="privForm" novalidate>
+        <h2>Make a private calendar</h2>
+        <p class="wsub">Just for you. You can share it later with a code.</p>
+        <div class="field">
+          <label for="privName">Name</label>
+          <input type="text" id="privName" maxlength="40" autocomplete="off" value="My calendar">
+        </div>
+        <div class="field">
+          <label for="privFrom">Classes</label>
+          <select id="privFrom" class="sel"></select>
+        </div>
+        <div class="actions"><button type="submit" class="btn primary" id="privBtn">Make calendar</button></div>
+        <p class="status" id="privStatus" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+    <p class="wnote" id="createdNote"></p>
+    <section class="panel resume" id="resumeBox" hidden>
+      <p>You didn’t finish setting up <b id="resumeName"></b>.</p>
+      <div class="actions">
+        <button type="button" class="btn primary" id="resumeBtn">Carry on</button>
+        <button type="button" class="btn" id="resumeDrop">Throw it away</button>
+      </div>
+    </section>
+    <section class="panel" id="pendingBox" hidden>
+      <h2>Waiting for approval</h2>
+      <ul class="plain" id="pendingList"></ul>
+    </section>
+    <p class="store"><span id="who2"></span><button type="button" class="del" id="signOut2">Sign out</button></p>
+  </section>
+
+  <!-- Setting up a new group or calendar, or an admin editing one: built by js/setup.js -->
+  <section class="setup" id="setup" hidden>
+    <div class="whead">
+      <h1 id="setupTitle">Set up your group</h1>
+      <nav class="ssteps" id="setupSteps" aria-label="Setup steps"></nav>
+    </div>
+    <div class="sbody" id="setupBody"></div>
+    <div class="sfoot">
+      <button type="button" class="btn" id="setupBack">Back</button>
+      <button type="button" class="btn primary" id="setupNext">Next</button>
+      <button type="button" class="del" id="setupCancel">Cancel</button>
+    </div>
+  </section>
+
+  <div id="groupView" hidden>
   <!-- Shown once, if you still have assignments from the old personal calendar -->
   <section class="panel banner" id="migrate" hidden>
     <p id="migrateText"></p>
@@ -32,11 +136,11 @@
     <p class="status" id="migrateStatus" role="status"></p>
   </section>
 
-  <div id="appShell" hidden>
   <nav class="tabs" role="tablist" aria-label="Sections">
     <a role="tab" href="#assignments" id="tabbtn-assignments" aria-controls="tab-assignments" aria-selected="true">Assignments</a>
     <a role="tab" href="#schedule" id="tabbtn-schedule" aria-controls="tab-schedule" aria-selected="false">Schedule</a>
     <a role="tab" href="#grades" id="tabbtn-grades" aria-controls="tab-grades" aria-selected="false">Grades</a>
+    <a role="tab" href="#group" id="tabbtn-group" aria-controls="tab-group" aria-selected="false">Group</a>
   </nav>
 
   <section class="tab" id="tab-assignments" role="tabpanel" aria-labelledby="tabbtn-assignments">
@@ -67,6 +171,7 @@
       <fieldset class="field">
         <legend>Class</legend>
         <div class="pills" id="classPills"></div>
+        <p class="status" id="noClasses" hidden>This group has no classes yet. Adding classes comes with the setup wizard.</p>
       </fieldset>
       <div class="field">
         <label for="date">Due date</label>
@@ -113,32 +218,34 @@
       <h2 id="dayTitle">Day</h2>
       <ul class="list" id="dayList"></ul>
       <p class="empty" id="dayEmpty" hidden>Nothing due on this day.</p>
-      <p class="store"><span id="who"></span><button type="button" class="del" id="signOut">Sign out</button></p>
     </section>
 
   </div>
+  <p class="store"><span id="who"></span><button type="button" class="del" id="signOut">Sign out</button></p>
   </section>
 
   <section class="tab" id="tab-schedule" role="tabpanel" aria-labelledby="tabbtn-schedule" hidden>
     <section class="panel sched" aria-label="Weekly class schedule">
       <h2>Weekly schedule</h2>
-      <p class="schednote">Block COMP 1 E, from the timetable for the week of Sep 14.<span class="wideonly"> Bars mark when assignments are due. Hours after 6 PM are squeezed.</span></p>
+      <p class="schednote"><span id="schedNoteText"></span><span class="wideonly">Bars mark when assignments are due. Hours after 6 PM are squeezed.</span></p>
+      <p class="empty" id="schedEmpty" hidden>No class times yet for this group.</p>
       <div class="tt" id="tt"></div>
     </section>
   </section>
 
   <section class="tab" id="tab-grades" role="tabpanel" aria-labelledby="tabbtn-grades" hidden>
 <header class="top">
-  <h1>Term 1 Grades</h1>
-  <p>BCIT CST · Fall 2026 · Set 1E</p>
+  <h1>Grades</h1>
+  <p id="gradesGroup"></p>
 </header>
+<p class="empty" id="gradesNone" hidden>None of this group's classes have grading set up yet.</p>
 <section class="result" aria-label="Term GPA">
   <div class="gpa">
     <div class="lab">Term GPA so far</div>
     <div class="big gnum" id="gpaNow">–</div>
     <p class="gsub" id="gpaNowSub">Enter a mark in any class to see it.</p>
     <div class="proj"><span>Projected</span><b class="gnum" id="gpaProj">–</b></div>
-    <p class="note">BCIT's GPA is the credit-weighted average of your class percentages, rounded to a whole number. COMP 1100 is pass/fail and doesn't count.</p>
+    <p class="note">GPA here is the credit-weighted average of your class percentages, rounded to a whole number. Pass/fail classes don't count. Your marks are private: nobody else in the group can see them.</p>
   </div>
   <div>
     <div class="bars" id="bars"></div>
@@ -149,8 +256,14 @@
 
 <div class="courses" id="courses"></div>
 <p class="help">Type a percentage like <span class="gnum">85</span>, or a score like <span class="gnum">17/20</span>. Leave a box empty for work you haven't got back yet. Use − and + to match how many items Learning Hub shows. If you only know a category's total, set it to one item and type that total. Turn on <b>Count by points</b> for any section Learning Hub adds up by points, then type each score as it appears there, like <span class="gnum">14/15</span>.</p>
+<p class="help" id="gradesMissing" hidden></p>
 <p class="save" id="save">Loading your saved marks…</p>
   </section>
+
+  <section class="tab" id="tab-group" role="tabpanel" aria-labelledby="tabbtn-group" hidden>
+    <div class="gtab" id="groupPanel"></div>
+  </section>
+  </div>
   </div>
 </div>
 <script type="module" src="js/app.js"></script>

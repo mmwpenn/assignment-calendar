@@ -1,6 +1,5 @@
 /* ---------- Assignments tab: month calendar, day list, add and edit form ---------- */
-import { CLASSES } from './config.js';
-import { $, el, pad, ymd, parse, isDate, fmtTime, newId, classLabel, LOCALE } from './util.js';
+import { $, el, pad, ymd, parse, isDate, fmtTime, newId, classLabel, kc, LOCALE } from './util.js';
 import { state, now, todayStr, visible, isDone, memberName } from './state.js';
 import { renderDue } from './schedule.js';
 import { db, collection, getDocs, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, itemRef, cleanItem } from './firebase.js';
@@ -44,9 +43,12 @@ export function select(dateStr) {
 function whoRow(i) {
   const row = el('div', 'who');
   let n = 0;
+  // Past 12 people the initials no longer fit, so only the count shows
+  const few = state.members.length <= 12;
   state.members.forEach((m) => {
     const on = !!i.doneBy[m.id];
     if (on) n++;
+    if (!few) return;
     const a = el('span', 'av' + (on ? ' on' : ''), m.name.charAt(0).toUpperCase());
     a.title = m.name + (m.id === state.me ? ' (you)' : '') + (on ? ': done' : ': not done yet');
     row.appendChild(a);
@@ -92,7 +94,7 @@ export function render() {
 
     const chips = el('span', 'chips');
     list.slice(0, 3).forEach((i) => {
-      const c = el('span', 'chip k-' + i.cls + (isDone(i) ? ' done' : '') + (i.shared ? '' : ' priv'));
+      const c = el('span', 'chip ' + kc(i.cls) + (isDone(i) ? ' done' : '') + (i.shared ? '' : ' priv'));
       c.appendChild(el('i', 'dot'));
       c.appendChild(el('span', 'n', i.name));
       c.title = classLabel(i.cls) + ': ' + i.name + ' at ' + fmtTime(i.time) + (i.shared ? '' : ' (just you)');
@@ -102,7 +104,7 @@ export function render() {
     cell.appendChild(chips);
 
     const dots = el('span', 'dots');
-    list.slice(0, 6).forEach((i) => dots.appendChild(el('i', 'dot k-' + i.cls + (isDone(i) ? ' done' : ''))));
+    list.slice(0, 6).forEach((i) => dots.appendChild(el('i', 'dot ' + kc(i.cls) + (isDone(i) ? ' done' : ''))));
     if (list.length > 6) dots.appendChild(el('small', null, '+'));
     cell.appendChild(dots);
     grid.appendChild(cell);
@@ -115,7 +117,7 @@ export function render() {
   const dayItems = byDate[state.sel] || [];
   $('dayEmpty').hidden = dayItems.length > 0;
   dayItems.forEach((i) => {
-    const li = el('li', 'item k-' + i.cls + (isDone(i) ? ' done' : '') + (i.shared ? '' : ' priv'));
+    const li = el('li', 'item ' + kc(i.cls) + (isDone(i) ? ' done' : '') + (i.shared ? '' : ' priv'));
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = isDone(i);
@@ -159,29 +161,35 @@ export function render() {
   renderDue();
 }
 
-/* ---------- One-time page setup ---------- */
-CLASSES.forEach((c, idx) => {
-  const s = el('span', 'k-' + c.id);
-  s.appendChild(el('i', 'dot'));
-  s.appendChild(document.createTextNode(c.label));
-  $('legend').appendChild(s);
+/* ---------- Class colour key and class buttons, rebuilt whenever the group's classes change ---------- */
+export function buildClassPickers() {
+  const picked = document.querySelector('input[name="cls"]:checked');
+  const keep = picked ? picked.value : '';
+  $('legend').textContent = '';
+  $('classPills').textContent = '';
+  state.classes.forEach((c, idx) => {
+    const s = el('span', kc(c.id));
+    s.appendChild(el('i', 'dot'));
+    s.appendChild(document.createTextNode(c.code));
+    $('legend').appendChild(s);
 
-  const lab = el('label', 'pill k-' + c.id);
-  const r = document.createElement('input');
-  r.type = 'radio'; r.name = 'cls'; r.value = c.id;
-  if (idx === 0) r.required = true;
-  lab.appendChild(r);
-  const sp = el('span');
-  sp.appendChild(el('i', 'dot'));
-  sp.appendChild(document.createTextNode(c.label));
-  lab.appendChild(sp);
-  $('classPills').appendChild(lab);
-});
-{
+    const lab = el('label', 'pill ' + kc(c.id));
+    const r = document.createElement('input');
+    r.type = 'radio'; r.name = 'cls'; r.value = c.id;
+    if (idx === 0) r.required = true;
+    if (c.id === keep) r.checked = true;
+    lab.appendChild(r);
+    const sp = el('span');
+    sp.appendChild(el('i', 'dot'));
+    sp.appendChild(document.createTextNode(c.code));
+    lab.appendChild(sp);
+    $('classPills').appendChild(lab);
+  });
   const pv = el('span');
   pv.appendChild(el('i', 'swatch'));
   pv.appendChild(document.createTextNode('Just you'));
   $('legend').appendChild(pv);
+  $('noClasses').hidden = state.classes.length > 0;
 }
 
 /* ---------- Events ---------- */
@@ -197,7 +205,7 @@ $('today').addEventListener('click', () => setView(new Date(now.getFullYear(), n
 $('dayList').addEventListener('change', (e) => {
   const id = e.target.getAttribute('data-id');
   if (!id || !state.me) return;
-  updateDoc(itemRef(id), { ['doneBy.' + state.me]: e.target.checked ? true : deleteField() }).catch(saveError);
+  updateDoc(itemRef(state.gid, id), { ['doneBy.' + state.me]: e.target.checked ? true : deleteField() }).catch(saveError);
 });
 $('dayList').addEventListener('click', (e) => {
   const eb = e.target.closest('[data-edit]');
@@ -206,7 +214,7 @@ $('dayList').addEventListener('click', (e) => {
   if (!b) return;
   const id = b.getAttribute('data-del');
   if (editId === id) cancelEdit();
-  deleteDoc(itemRef(id)).catch(saveError);
+  deleteDoc(itemRef(state.gid, id)).catch(saveError);
 });
 
 $('date').addEventListener('change', function () {
@@ -293,7 +301,7 @@ $('addForm').addEventListener('submit', (e) => {
   const time = mode === 'custom' ? $('customTime').value : mode;
   const shared = document.querySelector('input[name="vis"]:checked').value === 'shared';
   if (!name) { setStatus('Type a name for the assignment.'); $('name').focus(); return; }
-  if (!clsEl) { setStatus('Pick a class.'); return; }
+  if (!clsEl) { setStatus(state.classes.length ? 'Pick a class.' : 'This group has no classes yet.'); return; }
   if (!isDate(date)) { setStatus('Pick a due date.'); $('date').focus(); return; }
   if (!time) { setStatus('Pick a custom time.'); $('customTime').focus(); return; }
   const desc = $('desc').value.trim();
@@ -309,13 +317,13 @@ $('addForm').addEventListener('submit', (e) => {
     const item = state.items.find((i) => i.id === editId);
     const patch = { ...base };
     if (item && item.by === state.me) patch.shared = shared;
-    updateDoc(itemRef(editId), patch).catch(saveError);
+    updateDoc(itemRef(state.gid, editId), patch).catch(saveError);
     cancelEdit();
     select(date);
     setStatus('Saved changes for ' + shortDate + '.');
     return;
   }
-  setDoc(itemRef(newId()), { ...base, shared, by: state.me, byName: state.myName, doneBy: {} }).catch(saveError);
+  setDoc(itemRef(state.gid, newId()), { ...base, shared, by: state.me, byName: state.myName, doneBy: {} }).catch(saveError);
   $('name').value = '';
   $('desc').value = '';
   $('link').value = '';
@@ -354,7 +362,7 @@ async function moveOld(shared) {
         const raw = d.data();
         const it = cleanItem(d.id, raw);
         if (isDate(it.date) && it.name) {
-          batch.set(itemRef(d.id), {
+          batch.set(itemRef(state.gid, d.id), {
             name: it.name.slice(0, 80), cls: it.cls, date: it.date, time: it.time,
             desc: it.desc.slice(0, 500), link: it.link.slice(0, 500),
             shared, by: state.me, byName: state.myName,

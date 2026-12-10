@@ -1,13 +1,41 @@
 /* ---------- Grades tab: marks, GPA and what you need, saved privately per person ---------- */
-import { COURSES } from './config.js';
 import { $ } from './util.js';
+
+/* The group's classes, turned into what this tab needs. Everything here comes from the group's record,
+   which admins write, so it is checked and every word is escaped before it goes into the page. */
+let COURSES = [];
+const ID_OK = /^[A-Za-z0-9_-]{1,20}$/;
+const esc = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+function toCourse(c) {
+  const g = (c && c.grading) || {};
+  const comps = (Array.isArray(g.comps) ? g.comps : []).map((k) => ({
+    n: String(k.n || 'Section'), w: Math.max(0, +k.w || 0), it: String(k.it || 'Item'),
+    c: Math.max(1, Math.min(20, Math.round(+k.c || 1))), fixed: k.fixed ? 1 : 0, pts: k.pts ? 1 : 0, d: Math.max(0, Math.round(+k.d || 0))
+  }));
+  const exams = Array.isArray(g.exams) ? g.exams.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < comps.length) : [];
+  return { id: c.id, code: String(c.code || ''), name: String(c.name || ''), cr: Math.max(0, +c.credits || 0),
+    colour: Math.abs(Math.round(+c.colour || 0)) % 8, pf: !!g.pf, note: typeof g.note === 'string' ? g.note : '',
+    exams: exams.length ? exams : null, comps };
+}
+/* Called by app.js whenever the group's classes change */
+export function setCourses(classes, groupName) {
+  const all = (classes || []).filter((c) => c && ID_OK.test(String(c.id))).map(toCourse);
+  // Pass/fail classes go last: their short cards look out of place first
+  COURSES = [...all.filter((c) => !c.pf && c.comps.length), ...all.filter((c) => c.pf)];
+  const missing = all.filter((c) => !c.pf && !c.comps.length).map((c) => c.code);
+  $('gradesMissing').hidden = !missing.length;
+  $('gradesMissing').textContent = missing.length ? 'No grading set up yet for ' + missing.join(', ') + '.' : '';
+  $('gradesGroup').textContent = groupName || '';
+  $('gradesNone').hidden = COURSES.length > 0;
+  buildCards(); update();
+}
 
 const PASS = 50;
 const SHORT = { Assignment:'A', Activity:'Act', 'Team assignment':'Team', Presentation:'Pres', Report:'Rep', 'Your code':'Code', 'Team project':'Team', Project:'Proj' };
 const fmt = (x) => (Math.round(x * 10) / 10).toFixed(1);
 
 /* ---------- saved state ---------- */
-let S = { marks:{}, counts:{}, drops:{}, weights:{}, bypts:{}, target:{}, whatif:{}, pf:'' };
+let S = { marks:{}, counts:{}, drops:{}, weights:{}, bypts:{}, target:{}, whatif:{}, pf:{} };
 /* Category weights: the course outline's, unless you've changed them for yourself (e.g. midterm moved to the final) */
 function weights(c) {
   const saved = S.weights[c.id];
@@ -118,7 +146,7 @@ function status(c, r) {
 
 /* ---------- your own weights ---------- */
 function adjustPanel(c) {
-  const opts = (sel) => c.comps.map((k, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${k.n}</option>`).join('');
+  const opts = (sel) => c.comps.map((k, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${esc(k.n)}</option>`).join('');
   const mid = c.comps.findIndex((k) => /midterm/i.test(k.n)), fin = c.comps.findIndex((k) => /final/i.test(k.n));
   return `<details class="adjust" id="adj${c.id}"><summary>Change weights for me</summary>` +
     `<p class="adjnote">Only changes your own copy. Use it when your instructor changes the weights for you, for example moving your midterm to the final.</p>` +
@@ -126,7 +154,7 @@ function adjustPanel(c) {
     `<label for="mt${c.id}">to</label><select id="mt${c.id}">${opts(fin >= 0 ? fin : c.comps.length - 1)}</select>` +
     `<button type="button" class="mini" data-move="${c.id}">Move weight</button></div>` +
     `<div class="wgrid">${c.comps.map((k, i) =>
-      `<label for="wt${c.id}_${i}">${k.n}</label><span class="wcell"><input id="wt${c.id}_${i}" data-wt="1" data-c="${c.id}" data-i="${i}" inputmode="decimal" autocomplete="off"><span>%</span><small>outline ${k.w}%</small></span>`).join('')}</div>` +
+      `<label for="wt${c.id}_${i}">${esc(k.n)}</label><span class="wcell"><input id="wt${c.id}_${i}" data-wt="1" data-c="${c.id}" data-i="${i}" inputmode="decimal" autocomplete="off"><span>%</span><small>outline ${k.w}%</small></span>`).join('')}</div>` +
     `<div class="wfoot"><span class="gnum" id="wsum${c.id}"></span><button type="button" class="mini" data-reset="${c.id}">Reset to course outline</button></div></details>`;
 }
 function fillWeights(c) {
@@ -137,32 +165,36 @@ function fillWeights(c) {
 /* ---------- building the page ---------- */
 function buildCards() {
   $('bars').innerHTML = COURSES.filter((c) => !c.pf).map((c) =>
-    `<button type="button" class="gbar k-${c.id}" data-jump="${c.id}"><span class="code">${c.code}</span>` +
+    `<button type="button" class="gbar k-c${c.colour}" data-jump="${c.id}"><span class="code">${esc(c.code)}</span>` +
     `<span class="track"><span class="ghost" id="g${c.id}"></span><span class="fill" id="f${c.id}" style="width:0"></span><span class="pass"></span></span>` +
     `<span class="val gnum na" id="v${c.id}">–</span></button>`).join('');
 
-  $('courses').innerHTML = COURSES.map((c) => {
-    const head = `<div class="chead"><div><h2>${c.code}</h2><div class="meta">${c.name} · ${c.cr} credit${c.cr > 1 ? 's' : ''}</div></div>` +
+  const cards = COURSES.map((c, idx) => {
+    const head = `<div class="chead"><div><h2>${esc(c.code)}</h2><div class="meta">${esc(c.name)} · ${c.cr} credit${c.cr === 1 ? '' : 's'}</div></div>` +
       `<div class="pct gnum na" id="p${c.id}">–</div><span class="gpill none" id="s${c.id}">No marks yet</span></div>`;
     if (c.pf) {
-      return `<article class="card k-${c.id}" id="c${c.id}">${head}<div class="pf"><div class="opts" role="radiogroup" aria-label="COMP 1100 result">` +
+      return `<article class="card k-c${c.colour}" id="c${c.id}" style="order:${idx}">${head}<div class="pf"><div class="opts" role="radiogroup" aria-label="${esc(c.code)} result">` +
         [['', 'Not graded yet'], ['S', 'Satisfactory'], ['U', 'Unsatisfactory']].map(([v, t]) =>
-          `<label><input type="radio" name="pf" value="${v}"><span>${t}</span></label>`).join('') +
-        `</div><p class="cnote">${c.note}</p></div></article>`;
+          `<label><input type="radio" name="pf_${c.id}" data-pf="${c.id}" value="${v}"><span>${t}</span></label>`).join('') +
+        `</div>${c.note ? `<p class="cnote">${esc(c.note)}</p>` : ''}</div></article>`;
     }
     const strip = `<div class="strip" aria-hidden="true">${c.comps.map((k, i) =>
       `<span id="ss${c.id}_${i}" style="flex:${k.w}"><b id="sb${c.id}_${i}" style="width:0"></b></span>`).join('')}</div>`;
     const comps = c.comps.map((k, i) =>
-      `<div class="comp" id="cp${c.id}_${i}"><div class="crow"><span class="cn">${k.n}</span><span class="w" id="cw${c.id}_${i}">${k.w}%</span>` +
+      `<div class="comp" id="cp${c.id}_${i}"><div class="crow"><span class="cn">${esc(k.n)}</span><span class="w" id="cw${c.id}_${i}">${k.w}%</span>` +
       `<span class="avg gnum" id="a${c.id}_${i}"></span></div><div class="items" id="it${c.id}_${i}"></div></div>`).join('');
     const plan = `<div class="plan">` +
       `<div class="out" id="np${c.id}"></div>` +
       `<div class="prow"><label for="t${c.id}">Aiming for</label><input id="t${c.id}" data-k="target" data-c="${c.id}" inputmode="decimal" placeholder="80" autocomplete="off"><span class="out" id="nt${c.id}"></span></div>` +
       `<div class="prow"><label for="w${c.id}">If I average</label><input id="w${c.id}" data-k="whatif" data-c="${c.id}" inputmode="decimal" placeholder="same" autocomplete="off"><span class="out" id="nw${c.id}"></span></div>` +
       (c.exams ? `<div class="out" id="ne${c.id}"></div>` : '') +
-      (c.note ? `<p class="cnote">${c.note}</p>` : '') + adjustPanel(c) + `</div>`;
-    return `<article class="card k-${c.id}" id="c${c.id}">${head}${strip}<div class="comps">${comps}</div>${plan}</article>`;
-  }).join('');
+      (c.note ? `<p class="cnote">${esc(c.note)}</p>` : '') + adjustPanel(c) + `</div>`;
+    return `<article class="card k-c${c.colour}" id="c${c.id}" style="order:${idx}">${head}${strip}<div class="comps">${comps}</div>${plan}</article>`;
+  });
+  // Two columns on wide screens, cards placed left, right, left… so each sits right under the one above it.
+  // On narrow screens the columns melt away and the order: style puts the cards back in sequence.
+  $('courses').innerHTML = `<div class="ccol">${cards.filter((x, i) => i % 2 === 0).join('')}</div>` +
+    `<div class="ccol">${cards.filter((x, i) => i % 2 === 1).join('')}</div>`;
 
   COURSES.filter((c) => !c.pf).forEach((c) => {
     c.comps.forEach((k, i) => buildItems(c, i));
@@ -170,7 +202,7 @@ function buildCards() {
     $('t' + c.id).value = S.target[c.id] || '';
     $('w' + c.id).value = S.whatif[c.id] || '';
   });
-  document.querySelectorAll('input[name=pf]').forEach((r) => { r.checked = r.value === (S.pf || ''); });
+  document.querySelectorAll('input[data-pf]').forEach((r) => { r.checked = r.value === (S.pf[r.dataset.pf] || ''); });
 }
 
 function buildItems(c, i) {
@@ -192,17 +224,17 @@ function buildItems(c, i) {
   if (!k.fixed) {
     const ctl = document.createElement('span');
     ctl.className = 'count';
-    ctl.innerHTML = `<button type="button" data-c="${c.id}" data-i="${i}" data-d="-1" aria-label="One fewer ${k.it}">−</button>` +
-      `<button type="button" data-c="${c.id}" data-i="${i}" data-d="1" aria-label="One more ${k.it}">+</button>`;
+    ctl.innerHTML = `<button type="button" data-c="${c.id}" data-i="${i}" data-d="-1" aria-label="One fewer ${esc(k.it)}">−</button>` +
+      `<button type="button" data-c="${c.id}" data-i="${i}" data-d="1" aria-label="One more ${esc(k.it)}">+</button>`;
     box.appendChild(ctl);
     if (n > 1) {
       const d = drops(c)[i];
       const dr = document.createElement('div');
       dr.className = 'droprow';
       dr.innerHTML = `<span>Drop lowest</span>` +
-        `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="-1" aria-label="Drop one fewer ${k.it}"${d <= 0 ? ' disabled' : ''}>−</button>` +
+        `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="-1" aria-label="Drop one fewer ${esc(k.it)}"${d <= 0 ? ' disabled' : ''}>−</button>` +
         `<b class="gnum" id="dn${c.id}_${i}">${d}</b>` +
-        `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="1" aria-label="Drop one more ${k.it}"${d >= n - 1 ? ' disabled' : ''}>+</button>` +
+        `<button type="button" data-c="${c.id}" data-i="${i}" data-dd="1" aria-label="Drop one more ${esc(k.it)}"${d >= n - 1 ? ' disabled' : ''}>+</button>` +
         `<label class="ptsbox"><input type="checkbox" data-pts="1" data-c="${c.id}" data-i="${i}"${byPts(c)[i] ? ' checked' : ''}>Count by points</label>`;
       box.appendChild(dr);
     }
@@ -223,9 +255,10 @@ function update() {
   COURSES.forEach((c) => {
     if (c.pf) {
       const p = $('p' + c.id), s = $('s' + c.id);
-      p.textContent = S.pf === 'S' ? 'Pass' : S.pf === 'U' ? 'Fail' : '–';
-      p.className = 'pct' + (S.pf ? '' : ' na');
-      const st = S.pf === 'S' ? ['good', 'Satisfactory'] : S.pf === 'U' ? ['bad', 'Unsatisfactory'] : ['none', 'Not graded yet'];
+      const pf = S.pf[c.id] || '';
+      p.textContent = pf === 'S' ? 'Pass' : pf === 'U' ? 'Fail' : '–';
+      p.className = 'pct' + (pf ? '' : ' na');
+      const st = pf === 'S' ? ['good', 'Satisfactory'] : pf === 'U' ? ['bad', 'Unsatisfactory'] : ['none', 'Not graded yet'];
       s.className = 'gpill ' + st[0]; s.textContent = st[1];
       return;
     }
@@ -307,7 +340,14 @@ function toStore() {
   const nums = (obj) => { const o = {}; Object.keys(obj).forEach((k) => { o[k] = Array.from(obj[k] || [], (v) => +v || 0); }); return o; };
   const strs = (obj) => { const o = {}; Object.keys(obj).forEach((k) => { o[k] = String(obj[k] == null ? '' : obj[k]); }); return o; };
   return { v: 2, updated: S.updated || Date.now(), marks, counts: nums(S.counts), drops: nums(S.drops), weights: nums(S.weights), bypts: nums(Object.fromEntries(Object.entries(S.bypts).map(([k, v]) => [k, Array.from(v || [], (x) => (x ? 1 : 0))]))),
-           target: strs(S.target), whatif: strs(S.whatif), pf: S.pf || '' };
+           target: strs(S.target), whatif: strs(S.whatif), pf: strs(S.pf) };
+}
+/* Pass/fail results, one per class. Saved before groups, it was a single value for COMP 1100. */
+function readPf(v) {
+  if (typeof v === 'string') return v ? { '1100': v } : {};
+  const o = {};
+  if (v && typeof v === 'object') Object.keys(v).forEach((k) => { if (v[k] === 'S' || v[k] === 'U') o[k] = v[k]; });
+  return o;
 }
 function load(data) {
   if (!data || typeof data !== 'object') return;
@@ -321,7 +361,7 @@ function load(data) {
     marks[id] = arr;
   });
   S = { marks, counts: data.counts || {}, drops: data.drops || {}, weights: data.weights || {}, bypts: data.bypts || {}, target: data.target || {}, whatif: data.whatif || {},
-        pf: typeof data.pf === 'string' ? data.pf : '', updated: +data.updated || 0 };
+        pf: readPf(data.pf), updated: +data.updated || 0 };
 }
 function keepLocal() { if (!draftKey) return; try { localStorage.setItem(draftKey, JSON.stringify(toStore())); } catch (e) {} }
 function scheduleSave() {
@@ -343,17 +383,23 @@ async function flush() {
 }
 
 let draftKey = null;   // this browser's backup copy, one per signed-in person
-const EMPTY = () => ({ marks:{}, counts:{}, drops:{}, weights:{}, bypts:{}, target:{}, whatif:{}, pf:'' });
+const EMPTY = () => ({ marks:{}, counts:{}, drops:{}, weights:{}, bypts:{}, target:{}, whatif:{}, pf:{} });
 buildCards(); update();
 setSave('Sign in to see your marks.');
 
-/* app.js calls connect() with two functions:
-   get() reads this person's grades from Firebase, set(data) saves them. */
-export async function connect(uid, get, set) {
-    const key = 'gpa-draft-' + uid;
+/* app.js calls connect() for each person and group, with two functions:
+   get() reads this person's grades for the group from Firebase, set(data) saves them. */
+export async function connect(uid, gid, get, set) {
+    const key = 'gpa-draft-' + uid + '-' + gid;
+    clearTimeout(saveTimer); ref = null;
     draftKey = key;
     S = EMPTY();
-    try { load(JSON.parse(localStorage.getItem(key) || 'null')); } catch (e) {}
+    try {
+      let saved = localStorage.getItem(key);
+      // Set 1E's browser copy was kept under the old name, before groups
+      if (!saved && gid === 'main') saved = localStorage.getItem('gpa-draft-' + uid);
+      load(JSON.parse(saved || 'null'));
+    } catch (e) {}
     buildCards(); update();
     setSave('Loading your marks…');
     try {
@@ -391,8 +437,8 @@ document.addEventListener('input', (e) => {
     S.weights[c.id] = W;
   } else if (d.k) {
     S[d.k][d.c] = t.value;
-  } else if (t.name === 'pf') {
-    S.pf = t.value;
+  } else if (d.pf) {
+    S.pf[d.pf] = t.value;
   } else return;
   update(); scheduleSave();
 });
@@ -405,7 +451,7 @@ document.addEventListener('change', (e) => {
     update(); scheduleSave();
   }
 });
-document.addEventListener('change', (e) => { if (e.target.name === 'pf') { S.pf = e.target.value; update(); scheduleSave(); } });
+document.addEventListener('change', (e) => { const d = e.target.dataset; if (d && d.pf) { S.pf[d.pf] = e.target.value; update(); scheduleSave(); } });
 document.addEventListener('click', (e) => {
   const jump = e.target.closest('[data-jump]');
   if (jump) { const card = $('c' + jump.dataset.jump); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
