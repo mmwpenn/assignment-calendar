@@ -352,8 +352,19 @@ body{margin:0}
 .save{font-size:13px;color:var(--muted);margin:22px 2px 0}
 
 /* ---------- Groups (Stage 1) ---------- */
-.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 14px}
-.site{font-size:13px;color:var(--muted)}
+/* Top bar: on wide screens tabs left, name centred, group switcher right; on narrow ones the name on top,
+   then the switcher, then the tabs */
+.bar{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;justify-items:stretch;margin:0 0 18px}
+.bar .site{order:-1;margin:0;text-align:center;font:700 clamp(20px,3vw,26px)/1.15 var(--font-display);letter-spacing:-.01em;text-wrap:balance}
+.bar .tabs{margin:0}
+@media (min-width:1100px){
+  .bar{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px}
+  .bar .gbtn{max-width:320px}
+  .bar .site{order:0;padding:0 8px;grid-column:2}
+  .bar .tabs{justify-self:start;grid-column:1}
+  .bar .gsw{justify-self:end;grid-column:3}
+  .bar .menu{left:auto;right:0}
+}
 .gsw{position:relative;min-width:0;max-width:100%}
 .gbtn{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 12px 6px 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer;text-align:left}
 .gbtn:hover{background:var(--surface-2)}
@@ -410,7 +421,7 @@ body{margin:0}
 .pwho{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
 .pwho b{overflow-wrap:anywhere}
 .pwho small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-@media (max-width:480px){.site{display:none}.gsw,.gbtn{width:100%}.gbtn b{flex:1}}
+@media (max-width:1099px){.gsw,.gbtn{width:100%}.gbtn b{flex:1}.bar .tabs{width:100%}.bar .tabs a{flex:1;justify-content:center;padding:0 8px}}
 
 /* ---------- Setup steps (Stage 2) ---------- */
 .setup{display:flex;flex-direction:column;gap:16px}

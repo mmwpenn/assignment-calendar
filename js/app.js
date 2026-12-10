@@ -40,6 +40,9 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+/* The tabs live in the top bar, so they show only while a group is open */
+new MutationObserver(() => { $('tabsNav').hidden = $('groupView').hidden; })
+  .observe($('groupView'), { attributes: true, attributeFilter: ['hidden'] });
 
 /* An invite link ends in #join-K7Q4MD: fill the code in, and the person presses Join */
 let linkCode = '';

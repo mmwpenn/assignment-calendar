@@ -24,14 +24,21 @@
   </section>
 
   <div id="appShell" hidden>
+  <!-- Top bar: tabs on the left, the site's name in the middle, the group switcher on the right -->
   <header class="bar">
+    <nav class="tabs" id="tabsNav" role="tablist" aria-label="Sections" hidden>
+      <a role="tab" href="#assignments" id="tabbtn-assignments" aria-controls="tab-assignments" aria-selected="true">Assignments</a>
+      <a role="tab" href="#schedule" id="tabbtn-schedule" aria-controls="tab-schedule" aria-selected="false">Schedule</a>
+      <a role="tab" href="#grades" id="tabbtn-grades" aria-controls="tab-grades" aria-selected="false">Grades</a>
+      <a role="tab" href="#group" id="tabbtn-group" aria-controls="tab-group" aria-selected="false">Group</a>
+    </nav>
+    <p class="site">Michael's Assignment Calendar</p>
     <div class="gsw">
       <button type="button" class="gbtn" id="groupBtn" aria-haspopup="true" aria-expanded="false" aria-controls="groupMenu">
         <span class="glab">Group</span><b id="groupName">Loading…</b><span class="chev" aria-hidden="true">▾</span>
       </button>
       <div class="menu" id="groupMenu" role="menu" hidden></div>
     </div>
-    <span class="site">Michael's Assignment Calendar</span>
   </header>
 
   <section class="panel banner" id="notice" hidden>
@@ -136,12 +143,6 @@
     <p class="status" id="migrateStatus" role="status"></p>
   </section>
 
-  <nav class="tabs" role="tablist" aria-label="Sections">
-    <a role="tab" href="#assignments" id="tabbtn-assignments" aria-controls="tab-assignments" aria-selected="true">Assignments</a>
-    <a role="tab" href="#schedule" id="tabbtn-schedule" aria-controls="tab-schedule" aria-selected="false">Schedule</a>
-    <a role="tab" href="#grades" id="tabbtn-grades" aria-controls="tab-grades" aria-selected="false">Grades</a>
-    <a role="tab" href="#group" id="tabbtn-group" aria-controls="tab-group" aria-selected="false">Group</a>
-  </nav>
 
   <section class="tab" id="tab-assignments" role="tabpanel" aria-labelledby="tabbtn-assignments">
   <div class="app">
