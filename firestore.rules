@@ -32,12 +32,35 @@ service cloud.firestore {
     function isAdminAfter(gid) { return signedIn() && roleIn(getAfter(groupDoc(gid)).data) in ['admin', 'owner']; }
 
     // ---------- Shapes ----------
+    // One class in a group's setup. Rules can't loop, so a group's 8 possible classes are checked one by one below.
+    function validClass(c) {
+      return c is map && c.keys().hasOnly(['id', 'code', 'name', 'colour', 'credits', 'blocks', 'grading'])
+        && c.id is string && c.id.matches('^[A-Za-z0-9_-]{1,20}$')
+        && c.code is string && c.code.size() <= 12
+        && c.name is string && c.name.size() <= 40
+        && c.colour is int && c.colour >= 0 && c.colour <= 7
+        && c.credits is number && c.credits >= 0 && c.credits <= 20
+        && c.blocks is list && c.blocks.size() <= 6
+        && c.grading is map
+        && c.grading.get('comps', []) is list && c.grading.get('comps', []).size() <= 10
+        && c.grading.get('note', '') is string && c.grading.get('note', '').size() <= 300;
+    }
+    function classesOk(l) {
+      return l is list && l.size() <= 8
+        && (l.size() < 1 || validClass(l[0])) && (l.size() < 2 || validClass(l[1]))
+        && (l.size() < 3 || validClass(l[2])) && (l.size() < 4 || validClass(l[3]))
+        && (l.size() < 5 || validClass(l[4])) && (l.size() < 6 || validClass(l[5]))
+        && (l.size() < 7 || validClass(l[6])) && (l.size() < 8 || validClass(l[7]));
+    }
     function validGroup(d) {
-      return d.keys().hasOnly(['name', 'owner', 'private', 'archived', 'created', 'scheduleNote', 'classes', 'members', 'touched', 'memberEmails'])
+      return d.keys().hasOnly(['name', 'owner', 'private', 'archived', 'archivedAt', 'created', 'scheduleNote', 'classes', 'members', 'touched', 'memberEmails', 'term', 'breaks'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 40
         && d.owner is string
         && d.private is bool && d.archived is bool
-        && d.classes is list && d.classes.size() <= 8
+        && d.get('archivedAt', 0) is number
+        && d.get('scheduleNote', '') is string && d.get('scheduleNote', '').size() <= 80
+        && d.get('term', {}) is map && d.get('breaks', []) is list && d.get('breaks', []).size() <= 10
+        && classesOk(d.classes)
         && d.members is map && d.members.size() <= 100
         && d.owner in d.members && d.members[d.owner].role == 'owner'
         && d.touched is string;
@@ -48,7 +71,7 @@ service cloud.firestore {
         && e.role == role && e.joined is number;
     }
     function validUser(u) {
-      return u.keys().hasOnly(['name', 'groups', 'pending', 'last', 'created', 'checkedMain'])
+      return u.keys().hasOnly(['name', 'groups', 'pending', 'last', 'created', 'checkedMain', 'lastDeleted'])
         && u.name is string && u.name.size() <= 30
         && u.groups is list && u.groups.size() <= 50
         && u.pending is list && u.pending.size() <= 20
@@ -56,7 +79,8 @@ service cloud.firestore {
     }
     function validItem(d) {
       return d.keys().hasAll(['name', 'cls', 'date', 'time', 'desc', 'link', 'shared', 'by', 'byName', 'doneBy'])
-        && d.keys().hasOnly(['name', 'cls', 'date', 'time', 'desc', 'link', 'shared', 'by', 'byName', 'doneBy'])
+        && d.keys().hasOnly(['name', 'cls', 'date', 'time', 'desc', 'link', 'shared', 'by', 'byName', 'doneBy', 'deleted', 'deletedAt', 'deletedBy'])
+        && d.get('deleted', false) is bool && d.get('deletedAt', 0) is number && d.get('deletedBy', '') is string
         && d.name is string && d.name.size() > 0 && d.name.size() <= 80
         && d.cls is string && d.cls.size() <= 20
         && d.date is string && d.date.size() == 10
@@ -94,6 +118,7 @@ service cloud.firestore {
       let k = next().touched;
       return roleIn(prev()) == 'admin'
         && next().owner == prev().owner && next().private == prev().private && next().archived == prev().archived
+        && next().get('archivedAt', 0) == prev().get('archivedAt', 0)
         && d.affectedKeys().hasOnly([k])
         && (!(k in d.addedKeys()) || (entryOk(next().members[k], 'member')
               && exists(/databases/$(database)/documents/groups/$(gid)/requests/$(k))))
@@ -105,7 +130,7 @@ service cloud.firestore {
       let d = memberDiff();
       let s = get(settingsDoc(gid)).data;
       return next().diff(prev()).affectedKeys().hasOnly(['members', 'touched'])
-        && next().touched == me()
+        && next().touched == me() && prev().archived == false
         && d.affectedKeys().hasOnly([me()]) && me() in d.addedKeys()
         && entryOk(next().members[me()], 'member')
         && s.approval == false && s.joinCode != ''
@@ -125,6 +150,13 @@ service cloud.firestore {
                 && next().members[me()].name.size() > 0 && next().members[me()].name.size() <= 30));
     }
 
+    // Deleting a group for good: its owner, after it has been archived for 30 days
+    function ending(gid) {
+      let g = get(groupDoc(gid)).data;
+      return signedIn() && g.owner == me() && g.archived == true
+        && request.time.toMillis() - g.get('archivedAt', request.time.toMillis()) >= 30 * 86400000;
+    }
+
     match /groups/{gid} {
       allow get: if signedIn() && (roleIn(resource.data) != '' || legacyIn(gid, resource.data));
       // A new group or private calendar: you are its only member and owner, and it counts toward your 5
@@ -140,7 +172,8 @@ service cloud.firestore {
         && (legacyMove(gid)
             || ('members' in resource.data
                 && (ownerUpdate() || adminUpdate(gid) || selfJoin(gid) || selfEdit())));
-      allow delete: if false;   // deleting comes later, after 30 days archived
+      allow delete: if signedIn() && resource.data.owner == me() && resource.data.archived == true
+        && request.time.toMillis() - resource.data.get('archivedAt', request.time.toMillis()) >= 30 * 86400000;
     }
 
     // The join code and whether new people need approving: admins only
@@ -155,6 +188,7 @@ service cloud.firestore {
       allow get: if isAdmin(gid);
       allow create: if isAdminAfter(gid) && validSettings(gid, request.resource.data);
       allow update: if isAdmin(gid) && validSettings(gid, request.resource.data);
+      allow delete: if ending(gid);
     }
 
     // Looking up a code: anyone signed in can read one code by its exact value, nobody can list them
@@ -183,6 +217,7 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.at is number
+        && get(groupDoc(gid)).data.archived == false
         && get(settingsDoc(gid)).data.approval == true
         && get(settingsDoc(gid)).data.joinCode != ''
         && request.resource.data.code == get(settingsDoc(gid)).data.joinCode;
@@ -191,7 +226,8 @@ service cloud.firestore {
 
     // The code someone joined with, written in the same batch as joining
     match /groups/{gid}/joins/{uid} {
-      allow get: if isAdmin(gid);
+      allow read: if isAdmin(gid);
+      allow delete: if ending(gid);
       allow create, update: if signedIn() && uid == me()
         && request.resource.data.keys().hasOnly(['code', 'at'])
         && request.resource.data.at is number
@@ -200,28 +236,66 @@ service cloud.firestore {
         && request.resource.data.code == get(settingsDoc(gid)).data.joinCode;
     }
 
-    // ---------- Assignments (unchanged from before groups, apart from which group) ----------
+    // ---------- Assignments ----------
     match /groups/{gid}/assignments/{id} {
       // Shared items: every member. Private items: only the person who added them.
-      allow read: if isMember(gid)
-                  && (resource.data.shared == true || resource.data.by == me());
-      // New items must be added in your own name, ticked by nobody but you
-      allow create: if isMember(gid)
+      allow read: if (isMember(gid)
+                  && (resource.data.shared == true || resource.data.by == me()))
+                  || ending(gid);
+      // New items must be added in your own name, ticked by nobody but you, and not deleted
+      allow create: if isMember(gid) && get(groupDoc(gid)).data.get('archived', false) == false
                     && validItem(request.resource.data)
                     && request.resource.data.by == me()
-                    && request.resource.data.doneBy.keys().hasOnly([me()]);
-      // Anyone in the group can edit shared items. Nobody can change who added an item,
-      // and you can only change your own tick. Only the person who added an item can
-      // make it private, and private items can only be changed by their owner.
-      allow update: if isMember(gid)
+                    && request.resource.data.doneBy.keys().hasOnly([me()])
+                    && request.resource.data.get('deleted', false) == false;
+      // The person who added it, or an admin, can change it (and delete it, which moves it to Recently deleted).
+      // Nobody can change who added it, only they can make it private, and you only ever change your own tick.
+      // Everyone else in the group can only tick it done; changes go through suggestions.
+      allow update: if isMember(gid) && get(groupDoc(gid)).data.get('archived', false) == false
                     && validItem(request.resource.data)
                     && request.resource.data.by == resource.data.by
                     && request.resource.data.doneBy.diff(resource.data.doneBy).affectedKeys().hasOnly([me()])
-                    && (resource.data.by == me()
-                        || (resource.data.shared == true && request.resource.data.shared == true));
-      // Shared items: any member can delete. Private items: only their owner.
-      allow delete: if isMember(gid)
-                    && (resource.data.shared == true || resource.data.by == me());
+                    && (
+                      (resource.data.by == me())
+                      || (resource.data.shared == true && request.resource.data.shared == true && isAdmin(gid))
+                      || (resource.data.shared == true
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['doneBy']))
+                    );
+      // Removing for good: only from Recently deleted, by the person who added it or an admin
+      allow delete: if (isMember(gid) && resource.data.get('deleted', false) == true
+                    && (resource.data.by == me() || (resource.data.shared == true && isAdmin(gid))))
+                    || ending(gid);
+    }
+
+    // ---------- Suggested changes ----------
+    function assignment(gid, aid) { return get(/databases/$(database)/documents/groups/$(gid)/assignments/$(aid)).data; }
+    function validChanges(c) {
+      return c is map && c.size() > 0
+        && c.keys().hasOnly(['name', 'cls', 'date', 'time', 'desc', 'link'])
+        && (!('name' in c) || (c.name is string && c.name.size() > 0 && c.name.size() <= 80))
+        && (!('cls' in c) || (c.cls is string && c.cls.size() <= 20))
+        && (!('date' in c) || (c.date is string && c.date.size() == 10))
+        && (!('time' in c) || (c.time is string && c.time.size() == 5))
+        && (!('desc' in c) || (c.desc is string && c.desc.size() <= 500))
+        && (!('link' in c) || (c.link is string && c.link.size() <= 500));
+    }
+    match /groups/{gid}/suggestions/{sid} {
+      allow read: if isMember(gid);
+      // Anyone can suggest a change to someone else's shared assignment, in their own name
+      allow create: if isMember(gid) && get(groupDoc(gid)).data.get('archived', false) == false
+        && request.resource.data.keys().hasOnly(['aid', 'by', 'byName', 'at', 'changes', 'note'])
+        && request.resource.data.by == me()
+        && request.resource.data.byName is string && request.resource.data.byName.size() <= 30
+        && request.resource.data.at is number
+        && request.resource.data.note is string && request.resource.data.note.size() <= 200
+        && validChanges(request.resource.data.changes)
+        && request.resource.data.aid is string
+        && assignment(gid, request.resource.data.aid).shared == true
+        && assignment(gid, request.resource.data.aid).by != me();
+      // Withdrawn by whoever suggested it; accepted or rejected by the person who added the assignment, or an admin
+      allow delete: if (isMember(gid)
+        && (resource.data.by == me() || isAdmin(gid) || assignment(gid, resource.data.aid).by == me()))
+        || ending(gid);
     }
 
     // Set 1E's old member names, read once when it is moved into groups
@@ -235,7 +309,19 @@ service cloud.firestore {
       allow create: if signedIn() && uid == me() && validUser(request.resource.data) && request.resource.data.created == 0;
       // The count of groups you've made can only go up
       allow update: if signedIn() && uid == me() && validUser(request.resource.data)
-        && request.resource.data.created >= resource.data.created;
+        && (request.resource.data.created >= resource.data.created
+            // Deleting a group you own for good gives one back: the group goes in the same batch
+            || (request.resource.data.created == resource.data.created - 1
+                && request.resource.data.get('lastDeleted', '') is string
+                && request.resource.data.get('lastDeleted', '') != resource.data.get('lastDeleted', '')
+                && get(groupDoc(request.resource.data.lastDeleted)).data.owner == me()
+                && !existsAfter(groupDoc(request.resource.data.lastDeleted))));
+    }
+    match /users/{uid}/prefs/{gid} {
+      allow read: if signedIn() && uid == me();
+      allow write: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['hidden'])
+        && request.resource.data.hidden is list && request.resource.data.hidden.size() <= 8;
     }
     match /users/{uid}/grades/{gid} {
       allow read, write: if signedIn() && uid == me();

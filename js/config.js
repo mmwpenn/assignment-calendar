@@ -8,7 +8,9 @@ export const LIMITS = {
   classes: 8,
   members: 100,
   groupsCreated: 5,
-  displayName: 30
+  displayName: 30,
+  breaks: 10,
+  archiveDays: 30   // an archived group can be deleted for good after this many days
 };
 
 /* The 8 class colours. Each class stores a number 0 to 7; the colours themselves live in css/styles.css */

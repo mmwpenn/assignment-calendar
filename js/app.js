@@ -1,8 +1,8 @@
 /* ---------- Starts the page: tabs, sign-in, opening a group and its live data ---------- */
 import { $, errText, showCode, cleanCode } from './util.js';
-import { state } from './state.js';
+import { state, myClasses } from './state.js';
 import { auth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged,
-  query, where, onSnapshot, getDoc, setDoc, groupRef, itemsCol, gradesRef, oldGradesRef, cleanItem } from './firebase.js';
+  query, where, onSnapshot, getDoc, setDoc, groupRef, itemsCol, suggestionsCol, gradesRef, oldGradesRef, prefsRef, cleanItem } from './firebase.js';
 import { render, setStatus, cancelEdit, buildClassPickers, checkOldItems, clearOld } from './calendar.js';
 import { renderSchedule } from './schedule.js';
 import { connect as connectGrades, disconnect as disconnectGrades, setCourses } from './grades.js';
@@ -61,7 +61,9 @@ let checkedOld = false;
 function mergeItems() {
   const all = new Map(sharedMap);
   mineMap.forEach((v, k) => all.set(k, v));
-  state.items = Array.from(all.values()).filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(i.date) && i.name);
+  const list = Array.from(all.values()).filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(i.date) && i.name);
+  state.items = list.filter((i) => !i.deleted);
+  state.deleted = list.filter((i) => i.deleted);
   render();
 }
 function closeGroup() {
@@ -69,7 +71,8 @@ function closeGroup() {
   unsubs = [];
   stopAdmin();
   sharedMap = new Map(); mineMap = new Map();
-  state.items = []; state.gid = null; state.group = null; state.role = ''; state.classes = []; state.members = [];
+  state.items = []; state.deleted = []; state.suggestions = []; state.hidden = new Set();
+  state.gid = null; state.group = null; state.role = ''; state.classes = []; state.members = [];
   disconnectGrades();
   cancelEdit();
   $('migrate').hidden = true;
@@ -128,13 +131,13 @@ function openGroup(gid, tab) {
       state.classes = cleanClasses(d.classes);
       buildClassPickers();
       renderSchedule();
-      setCourses(state.classes, String(d.name || ''));
+      setCourses(myClasses(), String(d.name || ''));
     }
     render();
     renderSwitcher();
     watchAdmin();
     renderGroupTab();
-    syncName(gid, String(d.name || ''));
+    syncName(gid, String(d.name || ''), !!d.archived);
     if (first) { first = false; startGroupData(gid); }
   }, (err) => { if (state.gid === gid) lostGroup(gid, err); }));
 }
@@ -152,7 +155,25 @@ function startGroupData(gid) {
     mineMap = new Map(snap.docs.map((d) => [d.id, cleanItem(d.id, d.data())]));
     mergeItems();
   }, onErr));
+  // Suggested changes for the whole group, in one live query
+  unsubs.push(onSnapshot(suggestionsCol(gid), (snap) => {
+    if (state.gid !== gid) return;
+    state.suggestions = snap.docs.map((d) => {
+      const x = d.data() || {};
+      return { id: d.id, aid: String(x.aid || ''), by: String(x.by || ''), byName: String(x.byName || ''), at: +x.at || 0,
+        changes: x.changes && typeof x.changes === 'object' ? x.changes : {}, note: typeof x.note === 'string' ? x.note : '' };
+    }).sort((a, b) => a.at - b.at);
+    render();
+  }, onErr));
   if (!checkedOld) { checkedOld = true; checkOldItems(state.me); }
+
+  // My classes: which of this group's classes you've hidden, just for you
+  getDoc(prefsRef(state.me, gid)).then((snap) => {
+    if (state.gid !== gid || !snap.exists()) return;
+    const h = snap.data().hidden;
+    state.hidden = new Set(Array.isArray(h) ? h.filter((x) => typeof x === 'string') : []);
+    applyHidden();
+  }).catch(() => {});
 
   // Grades are private: users/{uid}/grades/{gid}, which only that person can read or change
   const uid = state.me, ref = gradesRef(uid, gid);
@@ -171,9 +192,21 @@ function startGroupData(gid) {
 function notice(text) { $('noticeText').textContent = text; $('notice').hidden = !text; }
 $('noticeClose').addEventListener('click', () => notice(''));
 
+function applyHidden() {
+  buildClassPickers();
+  renderSchedule();
+  setCourses(myClasses(), String((state.group || {}).name || ''));
+  render();
+  renderGroupTab();
+}
 initGroups({
   open: (gid, tab) => openGroup(gid, tab),
-  welcome: (msg) => { closeGroup(); showWelcome(msg); }
+  welcome: (msg) => { closeGroup(); showWelcome(msg); },
+  hidden: (cid, hide) => {
+    if (hide) state.hidden.add(cid); else state.hidden.delete(cid);
+    applyHidden();
+    setDoc(prefsRef(state.me, state.gid), { hidden: [...state.hidden] }).catch((e) => setStatus('Could not save My classes: ' + errText(e)));
+  }
 });
 initSetup({
   // After creating, open the new group; after editing, go back to it

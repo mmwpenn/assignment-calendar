@@ -1,6 +1,6 @@
 /* ---------- Schedule tab: weekly timetable, with a bar at each assignment's due time ---------- */
-import { $, el, ymd, fmtTime, classLabel, kc } from './util.js';
-import { state, now, visible, isDone } from './state.js';
+import { $, el, ymd, fmtTime, classLabel, kc, breakOn } from './util.js';
+import { state, now, visible, isDone, myClasses } from './state.js';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 const T0 = 8 * 60, T1 = 18 * 60, SCALE = 1.15;  // class hours, 8:00 to 18:00
@@ -10,7 +10,7 @@ const EVE_H = (24 * 60 - T1) * EVE_SCALE;
 const TOTAL_H = CLASS_H + EVE_H;
 const BAR_H = 16, BAR_GAP = 2;
 /* Every weekly class time in the group, from each class's blocks */
-const allBlocks = () => state.classes.flatMap((c) => (c.blocks || []).map((b) => ({ ...b, cls: c.id, name: c.name })));
+const allBlocks = () => myClasses().flatMap((c) => (c.blocks || []).map((b) => ({ ...b, cls: c.id, name: c.name })));
 const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 const shortTime = (t) => ((+t.slice(0, 2)) % 12 || 12) + ':' + t.slice(3, 5);
 /* Minutes since midnight to a pixel offset down a day column */
@@ -71,7 +71,10 @@ export function renderSchedule() {
     eve.style.top = CLASS_H + 'px';
     eve.style.height = EVE_H + 'px';
     body.appendChild(eve);
-    allBlocks().filter((c) => c.d === d).forEach((c) => {
+    // On a break day the column says so instead of showing classes
+    const brk = breakOn(ymd(dayDate));
+    if (brk) { col.classList.add('brkday'); const n = el('div', 'brklabel', brk.name); body.appendChild(n); }
+    allBlocks().filter((c) => c.d === d && !brk).forEach((c) => {
       const b = el('div', 'blk ' + kc(c.cls));
       b.style.top = ((mins(c.s) - T0) * SCALE) + 'px';
       b.style.height = ((mins(c.e) - mins(c.s)) * SCALE - 2) + 'px';
@@ -92,7 +95,7 @@ export function renderDue() {
   document.querySelectorAll('.tt-body[data-date]').forEach((body) => {
     body.querySelectorAll('.dueb,.dueline').forEach((n) => n.remove());
     const date = body.getAttribute('data-date');
-    const list = state.items.filter((i) => i.date === date && visible(i)).sort((a, b) =>
+    const list = state.items.filter((i) => i.date === date && visible(i) && !state.hidden.has(i.cls)).sort((a, b) =>
       a.time < b.time ? 1 : a.time > b.time ? -1 : a.name.localeCompare(b.name));
     let prevTop = Infinity, lastBar = null;
     const hidden = [], seen = {};

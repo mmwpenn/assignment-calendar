@@ -1,19 +1,21 @@
 /* ---------- Groups: your list of groups, joining and creating, the switcher, and the Group tab ---------- */
 import { LIMITS, SET1E } from './config.js';
 import { $, el, clone, errText, makeCode, showCode, cleanCode, newGroupId } from './util.js';
-import { state, isAdmin } from './state.js';
+import { state, isAdmin, archived } from './state.js';
 import { openCreate, openEdit } from './setup.js';
 import { db, getDoc, getDocs, setDoc, updateDoc, deleteField, writeBatch, onSnapshot,
-  groupRef, settingsRef, requestsCol, requestRef, joinRef, joinCodeRef, userRef, oldMembersCol } from './firebase.js';
+  groupRef, settingsRef, requestsCol, requestRef, joinRef, joinCodeRef, userRef, oldMembersCol,
+  itemsCol, suggestionsCol, joinsCol } from './firebase.js';
 
 /* app.js passes in what to do when a group should open, or when there is none to show */
-let hooks = { open: () => {}, welcome: () => {} };
+let hooks = { open: () => {}, welcome: () => {}, hidden: () => {} };
 export function initGroups(h) { hooks = h; }
 
 /* ---------- Your own record: users/{uid} ---------- */
 const cleanList = (a) => (Array.isArray(a) ? a : [])
   .filter((g) => g && typeof g.id === 'string' && g.id)
-  .map((g) => ({ id: g.id, name: String(g.name || 'Group').slice(0, LIMITS.groupName) }));
+  .map((g) => (g.archived ? { id: g.id, name: String(g.name || 'Group').slice(0, LIMITS.groupName), archived: true }
+    : { id: g.id, name: String(g.name || 'Group').slice(0, LIMITS.groupName) }));
 function cleanUser(u) {
   return {
     name: String(u.name || state.myName).slice(0, LIMITS.displayName),
@@ -36,10 +38,11 @@ async function saveUser(patch) {
 }
 export const saveLast = (gid) => { if (state.user && state.user.last !== gid) saveUser({ last: gid }).catch(() => {}); };
 /* Keep the name shown in your list in step with the group's real name */
-export function syncName(gid, name) {
+export function syncName(gid, name, isArchived) {
   const g = state.user && state.user.groups.find((x) => x.id === gid);
-  if (g && name && g.name !== name) {
-    saveUser({ groups: state.user.groups.map((x) => (x.id === gid ? { id: gid, name: String(name) } : x)) }).catch(() => {});
+  if (g && name && (g.name !== name || !!g.archived !== !!isArchived)) {
+    const entry = isArchived ? { id: gid, name: String(name), archived: true } : { id: gid, name: String(name) };
+    saveUser({ groups: state.user.groups.map((x) => (x.id === gid ? entry : x)) }).catch(() => {});
   }
 }
 export async function dropGroup(gid) {
@@ -48,7 +51,9 @@ export async function dropGroup(gid) {
 export function pickGroup() {
   const g = state.user.groups;
   if (!g.length) return null;
-  return g.some((x) => x.id === state.user.last) ? state.user.last : g[0].id;
+  if (g.some((x) => x.id === state.user.last)) return state.user.last;
+  const live = g.find((x) => !x.archived);
+  return (live || g[0]).id;
 }
 
 /* ---------- Set 1E, from before groups ----------
@@ -113,7 +118,7 @@ export async function checkPending() {
 }
 
 /* ---------- Creating (called by the setup steps in setup.js) ---------- */
-export async function createGroup({ name, isPrivate, classes, scheduleNote, approval }) {
+export async function createGroup({ name, isPrivate, classes, scheduleNote, approval, term, breaks }) {
   name = name.trim().slice(0, LIMITS.groupName);
   if (!name) throw new Error('Give it a name.');
   if (state.user.created >= LIMITS.groupsCreated) throw new Error('You’ve already made ' + LIMITS.groupsCreated + ' groups and calendars, the most anyone can.');
@@ -122,6 +127,7 @@ export async function createGroup({ name, isPrivate, classes, scheduleNote, appr
     const b = writeBatch(db);
     b.set(groupRef(gid), {
       name, owner: state.me, private: !!isPrivate, archived: false, created: t, scheduleNote, classes,
+      term: term || { start: '', end: '' }, breaks: breaks || [],
       members: { [state.me]: { name: state.myName, role: 'owner', joined: t } }, touched: state.me
     });
     b.set(settingsRef(gid), { joinCode: code, approval: !!approval });
@@ -247,11 +253,14 @@ export function renderSwitcher() {
   $('groupName').textContent = !$('setup').hidden ? 'Setting up' : !$('welcome').hidden ? 'Join or create' : (g ? String(g.name || 'Group') : 'Loading…');
   const menu = $('groupMenu');
   menu.textContent = '';
-  (state.user ? state.user.groups : []).forEach((x) => {
-    const b = el('button', 'mi' + (x.id === state.gid && $('welcome').hidden ? ' on' : ''), x.name);
+  const list = state.user ? state.user.groups : [];
+  const item = (x) => {
+    const b = el('button', 'mi' + (x.id === state.gid && $('welcome').hidden ? ' on' : '') + (x.archived ? ' arch' : ''), x.name);
     b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.gid = x.id;
     menu.appendChild(b);
-  });
+  };
+  list.filter((x) => !x.archived).forEach(item);
+  if (list.some((x) => x.archived)) { menu.appendChild(el('div', 'mhead', 'Archived')); list.filter((x) => x.archived).forEach(item); }
   (state.user ? state.user.pending : []).forEach((x) => {
     const p = el('div', 'mi wait', x.name);
     p.appendChild(el('small', null, 'waiting for approval'));
@@ -334,12 +343,13 @@ export function renderGroupTab() {
   about.appendChild(el('p', 'gline', g.private
     ? 'Your private calendar. Only you can see it.'
     : 'You’re ' + (mine === 'owner' ? 'the owner' : mine === 'admin' ? 'an admin' : 'a member') + '. ' + n + ' of ' + LIMITS.members + ' members.'));
+  if (g.archived) about.appendChild(el('p', 'gnote', 'Archived ' + new Date(+g.archivedAt || Date.now()).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }) + '. Nothing can be added or changed.'));
   if (mine !== 'owner') about.appendChild(button('Leave group', 'leave', null, 'mini danger'));
   else if (!g.private) about.appendChild(el('p', 'gnote', 'To leave, first make someone else the owner.'));
   put(left, about);
 
   // Join code
-  if (isAdmin()) {
+  if (isAdmin() && !g.archived) {
     const jc = panel(g.private ? 'Share this calendar' : 'Join code');
     const code = settings ? String(settings.joinCode || '') : null;
     if (settings === null) jc.appendChild(el('p', 'gline', 'Loading…'));
@@ -395,9 +405,48 @@ export function renderGroupTab() {
   if (isAdmin()) {
     const sp = panel('Classes and setup');
     const k = Array.isArray(g.classes) ? g.classes.length : 0;
-    sp.appendChild(el('p', 'gline', k ? k + ' class' + (k === 1 ? '' : 'es') + '. Change classes, weekly times, grading, or the name.' : 'No classes yet. Add them so people can file assignments.'));
-    sp.appendChild(button(k ? 'Edit setup' : 'Add classes', 'editSetup', null, 'btn primary'));
+    sp.appendChild(el('p', 'gline', k ? k + ' class' + (k === 1 ? '' : 'es') + '. Change classes, weekly times, grading, term dates, or the name.' : 'No classes yet. Add them so people can file assignments.'));
+    const row = el('div', 'row');
+    if (!g.archived) row.appendChild(button(k ? 'Edit setup' : 'Add classes', 'editSetup', null, 'btn primary'));
+    if (k) row.appendChild(button('Start next term', 'nextTerm', null, 'btn'));
+    sp.appendChild(row);
+    if (k) sp.appendChild(el('p', 'gnote', 'Start next term makes a new ' + (g.private ? 'calendar' : 'group') + ' with these classes for you to adjust. People join it with its own code.'));
     put(left, sp);
+  }
+
+  // My classes: hide the ones you don't take, just for you
+  if (state.classes.length) {
+    const mc = panel('My classes');
+    mc.appendChild(el('p', 'gnote', 'Untick classes you don’t take. Their assignments, class times and grades are hidden for you only.'));
+    state.classes.forEach((c) => {
+      const l = el('label', 'switch');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = !state.hidden.has(c.id); cb.dataset.act = 'myclass'; cb.dataset.cid = c.id;
+      l.appendChild(cb);
+      l.appendChild(el('span', null, c.code + (c.name ? ' · ' + c.name : '')));
+      mc.appendChild(l);
+    });
+    put(right, mc);
+  }
+
+  // Archiving (owner only): read-only, moved down the list, deletable for good after 30 days
+  if (mine === 'owner') {
+    const ap = panel(g.archived ? 'Archived' : 'Archive');
+    if (!g.archived) {
+      ap.appendChild(el('p', 'gnote', 'Archiving makes it read-only and moves it to the bottom of everyone’s list. You can undo it. After ' + LIMITS.archiveDays + ' days archived you can delete it for good.'));
+      ap.appendChild(button('Archive', 'archive', null, 'mini'));
+    } else {
+      const ready = Date.now() - (+g.archivedAt || Date.now()) >= LIMITS.archiveDays * 86400000;
+      const when = new Date((+g.archivedAt || Date.now()) + LIMITS.archiveDays * 86400000).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' });
+      ap.appendChild(el('p', 'gnote', ready ? 'You can now delete it for good: every assignment, suggestion and member goes, and it frees up one of your ' + LIMITS.groupsCreated + ' groups.' : 'You can delete it for good from ' + when + '.'));
+      const row = el('div', 'row');
+      row.appendChild(button('Unarchive', 'unarchive'));
+      const del = button('Delete forever', 'deleteGroup', null, 'mini danger');
+      del.disabled = !ready;
+      row.appendChild(del);
+      ap.appendChild(row);
+    }
+    put(left, ap);
   }
 
   // Members
@@ -430,7 +479,7 @@ export function renderGroupTab() {
 }
 
 /* Buttons that change something ask once more before doing it */
-const CONFIRM = { leave: 'Tap again to leave', remove: 'Tap again to remove', handover: 'Tap again: they become owner', newCode: 'Tap again for a new code', codeOff: 'Tap again to turn off' };
+const CONFIRM = { archive: 'Tap again to archive', deleteGroup: 'Tap again: delete everything', leave: 'Tap again to leave', remove: 'Tap again to remove', handover: 'Tap again: they become owner', newCode: 'Tap again for a new code', codeOff: 'Tap again to turn off' };
 let armed = null;
 function needsConfirm(b) {
   const act = b.dataset.act;
@@ -458,6 +507,12 @@ $('groupPanel').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]');
   if (!b || b.disabled) return;
   if (b.dataset.act === 'editSetup') { openEdit(); return; }
+  if (b.dataset.act === 'nextTerm') {
+    const g = state.group;
+    openCreate({ name: (String(g.name || 'Group') + ' (next term)').slice(0, LIMITS.groupName), isPrivate: !!g.private, fromGid: state.gid })
+      .catch((err) => say('That didn’t work (' + errText(err) + ').'));
+    return;
+  }
   if (needsConfirm(b)) return;
   const act = b.dataset.act, uid = b.dataset.uid, gid = state.gid, me = state.me;
   const code = settings ? String(settings.joinCode || '') : '';
@@ -502,6 +557,19 @@ $('groupPanel').addEventListener('click', async (e) => {
       b2.delete(requestRef(gid, uid));
       await b2.commit();
       say('Request declined.');
+    } else if (act === 'archive') {
+      await updateDoc(groupRef(gid), { archived: true, archivedAt: Date.now() });
+      say('Archived. It’s read-only now.');
+    } else if (act === 'unarchive') {
+      await updateDoc(groupRef(gid), { archived: false, archivedAt: deleteField() });
+      say('Back in use.');
+    } else if (act === 'deleteGroup') {
+      say('Deleting…');
+      await deleteForever(gid, code);
+      say('');
+      const next = pickGroup();
+      if (next) hooks.open(next); else hooks.welcome('Deleted for good.');
+      return;
     } else if (act === 'share') {
       await setCode(gid, '', makeCode(), settings && settings.approval, { private: false });
       say('Your calendar is now a group. Share the code with people you want in it.');
@@ -523,6 +591,7 @@ $('groupPanel').addEventListener('click', async (e) => {
 });
 $('groupPanel').addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.dataset.act === 'myclass') { hooks.hidden(t.dataset.cid, !t.checked); return; }
   if (t.dataset.act !== 'approval' || !settings) return;
   const on = t.checked, code = String(settings.joinCode || ''), gid = state.gid;
   try {
@@ -533,3 +602,25 @@ $('groupPanel').addEventListener('change', async (e) => {
     say(on ? 'New people now need to be accepted.' : 'Anyone with the code now joins straight away.');
   } catch (err) { t.checked = !on; say('That didn’t work (' + errText(err) + ').'); }
 });
+
+/* ---------- Deleting a group for good (owner, after 30 days archived) ----------
+   Everything under the group goes first, in batches; the group itself goes last, together with
+   the owner's own record, which gives back one of their groups to create. */
+async function deleteForever(gid, code) {
+  const snaps = await Promise.all([getDocs(itemsCol(gid)), getDocs(suggestionsCol(gid)), getDocs(requestsCol(gid)), getDocs(joinsCol(gid))]);
+  const refs = snaps.flatMap((s) => s.docs.map((d) => d.ref));
+  refs.push(settingsRef(gid));
+  for (let i = 0; i < refs.length; i += 400) {
+    const b = writeBatch(db);
+    refs.slice(i, i + 400).forEach((r) => b.delete(r));
+    await b.commit();
+  }
+  const groups = state.user.groups.filter((g) => g.id !== gid);
+  const created = Math.max(0, state.user.created - 1);
+  const b = writeBatch(db);
+  if (code) b.delete(joinCodeRef(code));
+  b.delete(groupRef(gid));
+  b.update(userRef(state.me), { groups, created, last: '', lastDeleted: gid });
+  await b.commit();
+  Object.assign(state.user, { groups, created, last: '' });
+}

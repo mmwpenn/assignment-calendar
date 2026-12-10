@@ -36,3 +36,9 @@ export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]
 
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 export const errText = (e) => (e && (e.code || e.message)) || 'unknown error';
+
+/* The group's break (reading week, holiday) on a date, if any */
+export function breakOn(ds) {
+  const list = state.group && Array.isArray(state.group.breaks) ? state.group.breaks : [];
+  return list.find((b) => b && isDate(b.start) && isDate(b.end) && ds >= b.start && ds <= b.end) || null;
+}

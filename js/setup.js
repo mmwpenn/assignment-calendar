@@ -74,7 +74,7 @@ export async function openCreate({ name, isPrivate, fromGid }) {
     if (s.exists()) { classes = clone(s.data().classes || []); scheduleNote = String(s.data().scheduleNote || ''); }
   }
   draft = { mode: 'create', private: !!isPrivate, name: name || '', approval: false, scheduleNote,
-    classes: classes.map(toDraftClass) };
+    term: { start: '', end: '' }, breaks: [], classes: classes.map(toDraftClass) };
   if (!draft.classes.length) draft.classes.push(blankClass([]));
   step = 0;
   keep();
@@ -85,6 +85,8 @@ export function openEdit() {
   if (!g) return;
   draft = { mode: 'edit', gid: state.gid, private: !!g.private, name: String(g.name || ''), approval: false,
     scheduleNote: String(g.scheduleNote || ''), classes: (Array.isArray(g.classes) ? g.classes : []).map(toDraftClass),
+    term: { start: String((g.term || {}).start || ''), end: String((g.term || {}).end || '') },
+    breaks: (Array.isArray(g.breaks) ? g.breaks : []).map((b) => ({ name: String(b.name || ''), start: String(b.start || ''), end: String(b.end || '') })),
     original: (Array.isArray(g.classes) ? g.classes : []).map((c) => String(c.id)) };
   step = 1;
   show();
@@ -99,6 +101,8 @@ export function resume() {
   const saved = resumeInfo();
   if (!saved) return;
   draft = saved.draft; step = Math.min(saved.step || 0, STEPS.length - 1);
+  draft.term = draft.term || { start: '', end: '' };
+  draft.breaks = draft.breaks || [];
   show();
 }
 export function discard() { forget(); }
@@ -197,6 +201,34 @@ function stepGroup(box) {
   }
   if (draft.private) p.appendChild(el('p', 'gnote', 'Only you will see it. You can share it later with a join code.'));
   box.appendChild(p);
+
+  // Term dates and breaks (optional): days outside the term fade on the calendar, and breaks are marked
+  if (!draft.term) draft.term = { start: '', end: '' };
+  if (!draft.breaks) draft.breaks = [];
+  const t = el('section', 'panel spanel');
+  t.appendChild(el('h2', null, 'Term dates'));
+  t.appendChild(el('p', 'gnote', 'Optional. Days outside the term fade on the calendar, and breaks are marked so nobody expects class.'));
+  const tr = el('div', 'srow');
+  tr.appendChild(field('Term starts', dateIn(draft.term.start, 'term.start'), 'w-date'));
+  tr.appendChild(field('Term ends', dateIn(draft.term.end, 'term.end'), 'w-date'));
+  t.appendChild(tr);
+  draft.breaks.forEach((b, i) => {
+    const r = el('div', 'srow sblock');
+    r.appendChild(field('Break', textIn(b.name, 30, `breaks.${i}.name`, 'Reading week'), 'w-grow'));
+    r.appendChild(field('From', dateIn(b.start, `breaks.${i}.start`), 'w-date'));
+    r.appendChild(field('To', dateIn(b.end, `breaks.${i}.end`), 'w-date'));
+    r.appendChild(act('Remove', 'delBreak', { i: String(i) }, 'mini danger sx'));
+    t.appendChild(r);
+  });
+  const add = act('Add a break or holiday', 'addBreak');
+  add.disabled = draft.breaks.length >= LIMITS.breaks;
+  t.appendChild(add);
+  box.appendChild(t);
+}
+function dateIn(value, path) {
+  const i = document.createElement('input');
+  i.type = 'date'; i.value = value; i.dataset.path = path;
+  return i;
 }
 
 function stepClasses(box) {
@@ -308,6 +340,13 @@ function problems() {
   const out = [];
   if (!draft.name.trim()) out.push([0, 'Give the ' + (draft.private ? 'calendar' : 'group') + ' a name.']);
   if (!draft.classes.length) out.push([1, 'Add at least one class.']);
+  const ts = draft.term.start, te = draft.term.end;
+  if ((ts && !te) || (!ts && te)) out.push([0, 'Give the term both a start and an end, or neither.']);
+  if (ts && te && ts > te) out.push([0, 'The term ends before it starts.']);
+  draft.breaks.forEach((b) => {
+    if (!b.name.trim() || !b.start || !b.end) out.push([0, 'Every break needs a name and both dates.']);
+    else if (b.start > b.end) out.push([0, '“' + b.name.trim() + '” ends before it starts.']);
+  });
   draft.classes.forEach((c, i) => {
     const label = c.code.trim() || 'Class ' + (i + 1);
     if (!c.code.trim()) out.push([1, 'Class ' + (i + 1) + ' needs a code, like COMP 1510.']);
@@ -371,16 +410,18 @@ async function save(btn) {
   const classes = draft.classes.map(toStoredClass);
   const scheduleNote = draft.scheduleNote.trim();
   const name = draft.name.trim().slice(0, LIMITS.groupName);
+  const term = { start: draft.term.start || '', end: draft.term.end || '' };
+  const breaks = draft.breaks.map((b) => ({ name: b.name.trim().slice(0, 30), start: b.start, end: b.end }));
   try {
     if (draft.mode === 'create') {
-      const gid = await createGroup({ name, isPrivate: draft.private, classes, scheduleNote, approval: draft.approval });
+      const gid = await createGroup({ name, isPrivate: draft.private, classes, scheduleNote, approval: draft.approval, term, breaks });
       const priv = draft.private;
       forget(); close();
       hooks.done(gid, priv ? 'assignments' : 'group');
     } else {
       const gid = draft.gid, code = currentJoinCode();
       const b = writeBatch(db);
-      b.update(groupRef(gid), { name, classes, scheduleNote });
+      b.update(groupRef(gid), { name, classes, scheduleNote, term, breaks });
       if (code && name !== String((state.group || {}).name || '')) b.update(joinCodeRef(code), { name });
       await b.commit();
       close();
@@ -443,6 +484,8 @@ document.addEventListener('click', (e) => {
   } else if (a === 'delBlock') draft.classes[i].blocks.splice(j, 1);
   else if (a === 'addSec') draft.classes[i].comps.push(blankSection());
   else if (a === 'delSec') draft.classes[i].comps.splice(j, 1);
+  else if (a === 'addBreak' && draft.breaks.length < LIMITS.breaks) draft.breaks.push({ name: '', start: '', end: '' });
+  else if (a === 'delBreak') draft.breaks.splice(i, 1);
   else return;
   keep();
   render();

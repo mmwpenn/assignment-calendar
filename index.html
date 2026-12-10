@@ -27,7 +27,7 @@
   <!-- Top bar: tabs on the left, the site's name in the middle, the group switcher on the right -->
   <header class="bar">
     <nav class="tabs" id="tabsNav" role="tablist" aria-label="Sections" hidden>
-      <a role="tab" href="#assignments" id="tabbtn-assignments" aria-controls="tab-assignments" aria-selected="true">Assignments</a>
+      <a role="tab" href="#assignments" id="tabbtn-assignments" aria-controls="tab-assignments" aria-selected="true">Assignments<span class="badge" id="sugBadge" hidden></span></a>
       <a role="tab" href="#schedule" id="tabbtn-schedule" aria-controls="tab-schedule" aria-selected="false">Schedule</a>
       <a role="tab" href="#grades" id="tabbtn-grades" aria-controls="tab-grades" aria-selected="false">Grades</a>
       <a role="tab" href="#group" id="tabbtn-group" aria-controls="tab-group" aria-selected="false">Group</a>
@@ -165,6 +165,7 @@
 
     <form class="panel add" id="addForm" novalidate>
       <h2 id="formTitle">Add an assignment</h2>
+      <p class="status" id="archivedNote" hidden>This group is archived, so nothing can be added or changed.</p>
       <div class="field">
         <label for="name">Name</label>
         <input type="text" id="name" maxlength="80" autocomplete="off" placeholder="e.g. Lab 3 submission" required>
@@ -172,7 +173,7 @@
       <fieldset class="field">
         <legend>Class</legend>
         <div class="pills" id="classPills"></div>
-        <p class="status" id="noClasses" hidden>This group has no classes yet. Adding classes comes with the setup wizard.</p>
+        <p class="status" id="noClasses" hidden></p>
       </fieldset>
       <div class="field">
         <label for="date">Due date</label>
@@ -208,6 +209,10 @@
           <input type="url" id="link" inputmode="url" autocomplete="off" placeholder="https://">
         </div>
       </details>
+      <div class="field" id="sugNoteField" hidden>
+        <label for="sugNote">Why (optional)</label>
+        <input type="text" id="sugNote" maxlength="200" autocomplete="off" placeholder="e.g. The instructor moved it in class">
+      </div>
       <div class="actions">
         <button type="submit" class="btn primary" id="submitBtn">Add assignment</button>
         <button type="button" class="btn" id="cancelEdit" hidden>Cancel</button>
@@ -216,12 +221,23 @@
     </form>
 
     <section class="panel day" aria-label="Selected day">
+      <div class="wait" id="waitBox" hidden>
+        <h3>Suggestions waiting for you</h3>
+        <ul class="plain" id="waitList"></ul>
+      </div>
       <h2 id="dayTitle">Day</h2>
+      <p class="daynote" id="dayNote" hidden></p>
       <ul class="list" id="dayList"></ul>
       <p class="empty" id="dayEmpty" hidden>Nothing due on this day.</p>
     </section>
 
   </div>
+  <!-- Deleted assignments stay here for 7 days. Only the person who added one, or an admin, sees it here. -->
+  <details class="panel trash" id="trash" hidden>
+    <summary>Recently deleted (<span id="trashCount">0</span>)</summary>
+    <ul class="list" id="trashList"></ul>
+    <p class="gnote">Deleted assignments stay here for 7 days, then they’re gone for good.</p>
+  </details>
   <p class="store"><span id="who"></span><button type="button" class="del" id="signOut">Sign out</button></p>
   </section>
 
